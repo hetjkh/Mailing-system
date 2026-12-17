@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Email Gateway Dashboard",
-  description: "Test console for gateway phases 0 to 6",
+  description: "Admin console and client portal for the email gateway",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

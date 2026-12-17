@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { gateway, type Json } from "@/lib/api";
 
-type Tab = "overview" | "tenants" | "send" | "delivery" | "webhooks" | "content" | "tracking" | "ingress";
+type Tab = "overview" | "tenants" | "send" | "delivery" | "webhooks" | "content" | "tracking" | "ingress" | "analytics" | "panel";
 type AuthMode = "payload" | "bearer" | "basic";
 
 type Tenant = {
@@ -18,6 +18,7 @@ type Tenant = {
   replyTo: string[];
   allowedIps: string[];
   trafficType: string;
+  reporting?: string;
   maxRecipients: number;
 };
 
@@ -30,6 +31,8 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "content", label: "Phase 4 Content", hint: "Templates, files, footer, credits" },
   { id: "tracking", label: "Phase 5 Tracking", hint: "Open, click, unsubscribe" },
   { id: "ingress", label: "Phase 6 Ingress", hint: "Types, query string, SMTP, batch" },
+  { id: "analytics", label: "Analytics", hint: "Delivery, opens, clicks, latency" },
+  { id: "panel", label: "Customer panel", hint: "Tenant login and reporting" },
 ];
 
 export default function DashboardPage() {
@@ -87,6 +90,12 @@ export default function DashboardPage() {
   const [batchCsv, setBatchCsv] = useState(
     "toEmail,custRef,subject,text\na@example.com,batch-1,Batch A,Hello A\nb@example.com,batch-2,Batch B,Hello B",
   );
+  const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null);
+  const [panelToken, setPanelToken] = useState("");
+  const [panelMessages, setPanelMessages] = useState<Record<string, unknown>[]>([]);
+  const [panelStats, setPanelStats] = useState<Record<string, unknown> | null>(null);
+  const [reporting, setReporting] = useState("webhook");
+  const [doiConfirmUrl, setDoiConfirmUrl] = useState("");
 
   const resultText = useMemo(() => JSON.stringify(result, null, 2), [result]);
 
@@ -154,10 +163,13 @@ export default function DashboardPage() {
       <header className="border-b border-[var(--line)] bg-[var(--panel)] px-6 py-4">
         <div className="mx-auto flex max-w-7xl flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm text-[var(--muted)]">Email gateway test console</p>
-            <h1 className="text-2xl font-semibold">Dashboard · Phases 0 to 6</h1>
+            <p className="text-sm text-[var(--muted)]">Email gateway operations console</p>
+            <h1 className="text-2xl font-semibold">Dashboard · Gateway, analytics, and panel</h1>
           </div>
           <div className="flex flex-wrap gap-3">
+            <a className="btn" href="/client">
+              Client dashboard
+            </a>
             <Field label="Admin key">
               <input value={adminKey} onChange={(e) => setAdminKey(e.target.value)} className="w-44" />
             </Field>
@@ -190,17 +202,16 @@ export default function DashboardPage() {
           {tab === "overview" && (
             <Card title="System status">
               <p className="text-[var(--muted)]">
-                Gateway should be running on port 3000. This dashboard proxies requests through Next.js.
+                HTTP API on port 3000, HTTPS API on port {(health as { httpsPort?: number } | null)?.httpsPort ?? 3443}. This dashboard proxies HTTP requests through Next.js.
               </p>
               <pre className="result">{JSON.stringify(health, null, 2)}</pre>
               <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--muted)]">
-                <li>Phase 0: create tenants, credits, from/reply-to, IP allowlist</li>
-                <li>Phase 1: send JSON email and receive a message ID</li>
-                <li>Phase 2: delivery worker writes sent/soft/hard/suppressed DLR</li>
-                <li>Phase 3: gateway POSTs that DLR to the tenant webhook URL</li>
-                <li>Phase 4: templates, placeholders, footer, attachments, 2 MB cap, credit math</li>
-                <li>Phase 5: open pixel, click wrap, unsubscribe, suppression, engagement webhooks</li>
-                <li>Phase 6: traffic types, query-string API, SMTP ingress, SFTP/CSV batch</li>
+                <li>SMTP ingress {(health as { smtpIngressPort?: number } | null)?.smtpIngressPort ?? 2525} with STARTTLS and MIME attachments</li>
+                <li>SFTP {(health as { sftpPort?: number } | null)?.sftpPort ?? 2222} and FTP {(health as { ftpPort?: number } | null)?.ftpPort ?? 2121} for campaign files up to 10 million rows</li>
+                <li>Webhooks include DLR, open, click, and unsubscribe fields from the API spec</li>
+                <li>Analytics covers delivery, open, click, and latency rates</li>
+                <li>Customer panel login shows tenant messages when reporting is set to panel</li>
+                <li>Double opt-in sends a confirmation link before promotional consent is stored</li>
               </ul>
             </Card>
           )}
@@ -715,19 +726,66 @@ export default function DashboardPage() {
                   <Field label="Promotional consent email">
                     <input value={consentEmail} onChange={(e) => setConsentEmail(e.target.value)} />
                   </Field>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        run(async () => {
+                          const res = await gateway(`/admin/tenants/${selected.id}/consent`, {
+                            adminKey,
+                            body: { email: consentEmail, source: "dashboard" },
+                          });
+                          setResult(res.data);
+                        })
+                      }
+                    >
+                      Add consent
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        run(async () => {
+                          const res = await gateway(`/admin/tenants/${selected.id}/consent`, {
+                            adminKey,
+                            body: { email: consentEmail, mode: "double" },
+                          });
+                          const url = (res.data as { confirmUrl?: string })?.confirmUrl ?? "";
+                          setDoiConfirmUrl(url);
+                          setResult(res.data);
+                        })
+                      }
+                    >
+                      Start double opt-in
+                    </button>
+                  </div>
+                  {doiConfirmUrl && (
+                    <p className="mt-3 break-all text-sm text-[var(--muted)]">
+                      Confirmation link: {doiConfirmUrl}
+                    </p>
+                  )}
+                </div>
+                <div className="mt-4">
+                  <Field label="Reporting mode">
+                    <select value={reporting} onChange={(e) => setReporting(e.target.value)}>
+                      <option value="webhook">Webhook</option>
+                      <option value="panel">Panel</option>
+                    </select>
+                  </Field>
                   <button
                     className="btn mt-3"
                     onClick={() =>
                       run(async () => {
-                        const res = await gateway(`/admin/tenants/${selected.id}/consent`, {
+                        const res = await gateway(`/admin/tenants/${selected.id}`, {
                           adminKey,
-                          body: { email: consentEmail, source: "dashboard" },
+                          method: "PATCH",
+                          body: { reporting },
                         });
                         setResult(res.data);
+                        await refreshTenants();
                       })
                     }
                   >
-                    Add consent
+                    Save reporting mode
                   </button>
                 </div>
               </Card>
@@ -768,13 +826,13 @@ export default function DashboardPage() {
 
               <Card title="SMTP ingress">
                 <p className="text-sm text-[var(--muted)]">
-                  Customer apps can submit mail to port {(health as { smtpIngressPort?: number } | null)?.smtpIngressPort ?? 2525} with username and password. AUTH PLAIN or AUTH LOGIN. A successful DATA command returns a MID.
+                  Customer apps can submit mail to port {(health as { smtpIngressPort?: number } | null)?.smtpIngressPort ?? 2525} with username and password. AUTH PLAIN or AUTH LOGIN, STARTTLS, and MIME attachments are supported. A successful DATA command returns a MID.
                 </p>
               </Card>
 
               <Card title="SFTP / CSV batch">
                 <p className="mb-3 text-sm text-[var(--muted)]">
-                  Upload a CSV campaign, or drop a file named username__campaign.csv into data/sftp/inbox. Each row becomes its own message ID. Spec limit is 10 million rows.
+                  Upload a CSV campaign, drop a file named username__campaign.csv into data/sftp/inbox, or send the file over SFTP port {(health as { sftpPort?: number } | null)?.sftpPort ?? 2222} or FTP port {(health as { ftpPort?: number } | null)?.ftpPort ?? 2121}. Each row becomes its own message ID. Rows can include attachment_name and attachment_data. Spec limit is 10 million rows.
                 </p>
                 <Field label="CSV content">
                   <textarea rows={5} value={batchCsv} onChange={(e) => setBatchCsv(e.target.value)} />
@@ -794,6 +852,98 @@ export default function DashboardPage() {
                 >
                   Upload batch
                 </button>
+              </Card>
+            </>
+          )}
+
+          {tab === "analytics" && (
+            <Card title="Delivery analytics">
+              <p className="mb-3 text-sm text-[var(--muted)]">
+                Rates use accepted messages, sent deliveries, opens, clicks, and average delivery latency.
+              </p>
+              <button
+                className="btn"
+                onClick={() =>
+                  run(async () => {
+                    const query = selected?.id ? `?tenantId=${encodeURIComponent(selected.id)}` : "";
+                    const res = await gateway(`/admin/analytics${query}`, { adminKey });
+                    setAnalytics((res.data ?? {}) as Record<string, unknown>);
+                    setResult(res.data);
+                  })
+                }
+              >
+                Load analytics
+              </button>
+              {analytics && (
+                <div className="mt-4 grid gap-3 md:grid-cols-4">
+                  {[
+                    ["Messages", analytics.messages],
+                    ["Sent", analytics.sent],
+                    ["Delivery rate", `${analytics.deliveryRate ?? 0}%`],
+                    ["Open rate", `${analytics.openRate ?? 0}%`],
+                    ["Click rate", `${analytics.clickRate ?? 0}%`],
+                    ["Opens", analytics.opens],
+                    ["Clicks", analytics.clicks],
+                    ["Avg latency", `${analytics.avgLatencyMs ?? 0} ms`],
+                  ].map(([label, value]) => (
+                    <div key={String(label)} className="rounded-lg border border-[var(--line)] p-3">
+                      <div className="text-xs text-[var(--muted)]">{String(label)}</div>
+                      <div className="text-lg font-semibold">{String(value ?? 0)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {tab === "panel" && (
+            <>
+              <Card title="Customer panel login">
+                <p className="mb-3 text-sm text-[var(--muted)]">
+                  Tenants with reporting set to panel review delivery in this panel. Login uses the tenant username and password.
+                </p>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    run(async () => {
+                      const login = await gateway("/panel/login", { body: { username: userName, password } });
+                      const token = String((login.data as { token?: string })?.token ?? "");
+                      setPanelToken(token);
+                      if (!token) {
+                        setResult(login.data);
+                        return;
+                      }
+                      const stats = await gateway("/panel/analytics", { headers: { authorization: `Bearer ${token}` } });
+                      const list = await gateway("/panel/messages", { headers: { authorization: `Bearer ${token}` } });
+                      setPanelStats((stats.data ?? {}) as Record<string, unknown>);
+                      setPanelMessages(((list.data as { messages?: Record<string, unknown>[] })?.messages ?? []) as Record<string, unknown>[]);
+                      setResult({ login: login.data, analytics: stats.data, messages: list.data });
+                    })
+                  }
+                >
+                  Open customer panel
+                </button>
+                {panelToken && <p className="mt-3 text-sm text-[var(--good)]">Panel session active</p>}
+                {panelStats && (
+                  <pre className="result mt-3">{JSON.stringify(panelStats, null, 2)}</pre>
+                )}
+              </Card>
+              <Card title="Panel messages">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-[var(--muted)]">
+                    <tr><th>Message ID</th><th>Ref</th><th>Status</th><th>Created</th></tr>
+                  </thead>
+                  <tbody>
+                    {panelMessages.map((row) => (
+                      <tr key={String(row.message_id)} className="border-t border-[var(--line)]">
+                        <td>{String(row.message_id)}</td>
+                        <td>{String(row.cust_ref)}</td>
+                        <td>{String(row.status)}</td>
+                        <td>{String(row.created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </Card>
             </>
           )}

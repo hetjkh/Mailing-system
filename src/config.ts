@@ -67,6 +67,18 @@ export function smtpIngressPort(): number {
   return Number(process.env.SMTP_INGRESS_PORT ?? 2525);
 }
 
+export function httpsPort(): number {
+  return Number(process.env.HTTPS_PORT ?? 3443);
+}
+
+export function sftpPort(): number {
+  return Number(process.env.SFTP_PORT ?? 2222);
+}
+
+export function ftpPort(): number {
+  return Number(process.env.FTP_PORT ?? 2121);
+}
+
 export function sftpInboxDir(): string {
   return resolve(process.env.SFTP_INBOX_DIR ?? "data/sftp/inbox");
 }

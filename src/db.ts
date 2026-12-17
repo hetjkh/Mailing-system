@@ -243,6 +243,7 @@ export function migrate(db: GatewayDb): void {
       accepted_rows INTEGER NOT NULL DEFAULT 0,
       failed_rows INTEGER NOT NULL DEFAULT 0,
       last_error TEXT,
+      processed_rows INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       FOREIGN KEY (tenant_id) REFERENCES tenants(id)
@@ -263,6 +264,21 @@ export function migrate(db: GatewayDb): void {
       FOREIGN KEY (tenant_id) REFERENCES tenants(id),
       FOREIGN KEY (event_id) REFERENCES engagement_events(id)
     );
+
+    CREATE TABLE IF NOT EXISTS promo_consent_pending (
+      token TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS panel_sessions (
+      token TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+    );
   `);
   addColumnIfMissing(db, "tenants", "webhook_url", "webhook_url TEXT");
   addColumnIfMissing(db, "tenants", "webhook_format", "webhook_format TEXT NOT NULL DEFAULT 'json'");
@@ -276,6 +292,7 @@ export function migrate(db: GatewayDb): void {
   addColumnIfMissing(db, "messages", "ingress", "ingress TEXT NOT NULL DEFAULT 'json'");
   addColumnIfMissing(db, "messages", "batch_id", "batch_id TEXT");
   addColumnIfMissing(db, "delivery_jobs", "pool", "pool TEXT NOT NULL DEFAULT 'pure_trans'");
+  addColumnIfMissing(db, "batches", "processed_rows", "processed_rows INTEGER NOT NULL DEFAULT 0");
 }
 
 function addColumnIfMissing(db: GatewayDb, table: string, column: string, ddl: string): void {

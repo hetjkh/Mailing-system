@@ -1,6 +1,6 @@
 import type { FastifyRequest } from "fastify";
 import type { GatewayDb } from "./db.js";
-import { asString } from "./errors.js";
+import { asString, fail } from "./errors.js";
 import { handleSendEmail } from "./sendEmail.js";
 import type { ApiResponse, SendPayload } from "./types.js";
 
@@ -9,6 +9,9 @@ export function handleQuerySend(db: GatewayDb, request: FastifyRequest): ApiResp
     ...(request.query as Record<string, unknown>),
     ...((request.body && typeof request.body === "object" ? request.body : {}) as Record<string, unknown>),
   };
+  const missing = missingQueryFields(query, request);
+  const custRef = asString(query.custRef);
+  if (missing) return fail(221, custRef);
   return handleSendEmail(db, request, queryToPayload(query), { ingress: "query" });
 }
 
@@ -24,7 +27,7 @@ export function queryToPayload(query: Record<string, unknown>): SendPayload {
     requestType: asString(query.requestType) || "Single",
     trafficType: asString(query.trafficType) || undefined,
     message: {
-      custRef: asString(query.custRef) || `qs${Date.now()}`,
+      custRef: asString(query.custRef),
       fromEmail: asString(query.fromEmail),
       fromName: asString(query.fromName),
       replyTo: asString(query.replyTo),
@@ -38,6 +41,19 @@ export function queryToPayload(query: Record<string, unknown>): SendPayload {
       attachments: attachments.length ? attachments : undefined,
     },
   };
+}
+
+function missingQueryFields(query: Record<string, unknown>, request: FastifyRequest): boolean {
+  const header = String(request.headers.authorization ?? "");
+  const hasHeaderAuth = header.toLowerCase().startsWith("basic ") || header.toLowerCase().startsWith("bearer ");
+  const hasPayloadAuth =
+    (asString(query.uname || query.userName) && asString(query.pass || query.password)) || asString(query.key);
+  if (!hasHeaderAuth && !hasPayloadAuth) return true;
+  if (!asString(query.fromEmail) || !asString(query.fromName) || !asString(query.replyTo)) return true;
+  if (!asString(query.toEmail || query.recipient) || !asString(query.subject) || !asString(query.custRef)) return true;
+  const templateId = asString(query.TemplateID || query.templateId);
+  if (templateId) return !asString(query.TemplateValues || query.templateValues);
+  return !asString(query.msgPlain || query.text);
 }
 
 function parseTemplateValues(raw: string): Record<string, string> {

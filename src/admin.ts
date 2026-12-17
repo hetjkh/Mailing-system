@@ -17,6 +17,8 @@ import {
 } from "./db.js";
 import { createBatch, processQueuedBatches } from "./batch.js";
 import { creditUnitsForBytes } from "./credits.js";
+import { tenantAnalytics } from "./analytics.js";
+import { requestDoubleOptIn } from "./consent.js";
 import { isValidWebhookUrl } from "./webhook.js";
 import { isValidEmail } from "./email.js";
 import {
@@ -247,6 +249,11 @@ export function registerAdminRoutes(app: FastifyInstance, db: GatewayDb): void {
     if (!body.email || !isValidEmail(body.email)) {
       return reply.code(400).send({ error: "valid email is required" });
     }
+    const bodyWithMode = request.body as { email?: string; source?: string; mode?: string };
+    if (bodyWithMode.mode === "double" || bodyWithMode.source === "double-opt-in") {
+      const pending = requestDoubleOptIn(db, id, body.email);
+      return { ok: true, pending: true, email: body.email.toLowerCase(), confirmUrl: pending.confirmUrl };
+    }
     addPromoConsent(db, id, body.email, body.source ?? "admin");
     return { ok: true, email: body.email.toLowerCase(), consent: listPromoConsent(db, id) };
   });
@@ -267,7 +274,7 @@ export function registerAdminRoutes(app: FastifyInstance, db: GatewayDb): void {
     const format = body.format === "jsonl" ? "jsonl" : "csv";
     try {
       const created = createBatch(db, id, body.filename ?? `upload.${format}`, format, body.content);
-      processQueuedBatches(db, request);
+      await processQueuedBatches(db, request);
       return { ...created, batch: getBatch(db, created.batchId) };
     } catch (error) {
       return reply.code(400).send({ error: error instanceof Error ? error.message : "batch failed" });
@@ -277,5 +284,11 @@ export function registerAdminRoutes(app: FastifyInstance, db: GatewayDb): void {
   app.get("/admin/batches", async (request, reply) => {
     if (!requireAdmin(request, reply)) return;
     return { batches: listBatches(db) };
+  });
+
+  app.get("/admin/analytics", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const tenantId = String((request.query as { tenantId?: string }).tenantId ?? "");
+    return tenantAnalytics(db, tenantId || undefined);
   });
 }

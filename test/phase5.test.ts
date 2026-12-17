@@ -180,6 +180,11 @@ describe("phase 5 open, click, unsubscribe", () => {
       message_id: messageId,
       event_type: "1",
       to_email: "user@example.com",
+      from_name: "Alerts",
+      ESME_Address: "demo",
+      TemplateID: "",
     });
+    expect(openEvent).toHaveProperty("email_send_date");
+    expect(openEvent).toHaveProperty("mtag1");
   });
 });

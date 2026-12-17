@@ -25,6 +25,7 @@ export type AdmitOptions = {
   batchId?: string;
   tenantId?: string;
   skipIpCheck?: boolean;
+  skipPromoConsent?: boolean;
 };
 
 export function handleSendEmail(
@@ -106,7 +107,9 @@ export function handleSendEmail(
     const trafficType = tenant.trafficType;
     if (trafficType === "promotional") {
       if (includeFooter !== "yes") return fail(218, custRef);
-      if (recipients.some((email) => !hasPromoConsent(db, tenant.id, email))) return fail(218, custRef);
+      if (!options.skipPromoConsent && recipients.some((email) => !hasPromoConsent(db, tenant.id, email))) {
+        return fail(218, custRef);
+      }
     }
 
     const templateCheck = validateTemplate(db, tenant.id, message.template, html, text);

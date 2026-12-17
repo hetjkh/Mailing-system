@@ -87,7 +87,18 @@ describe("phase 3 webhooks", () => {
       Status: "sent",
       event_code: "2.0.0",
       to_email: "user@example.com",
+      fromname: "Alerts",
+      reply_to: "alerts@example.com",
+      esme: "demo",
+      event_type: "dlr",
+      Template_id: "",
     });
+    expect(hook.received[0]).toHaveProperty("ctime");
+    expect(hook.received[0]).toHaveProperty("sdate");
+    expect(hook.received[0]).toHaveProperty("delay");
+    expect(hook.received[0]).toHaveProperty("mtag1");
+    expect(hook.received[0]).toHaveProperty("bulk_id");
+    expect(hook.received[0]).toHaveProperty("file_name");
 
     const job = db.prepare("SELECT status FROM webhook_jobs WHERE message_id = ?").get(messageId) as {
       status: string;

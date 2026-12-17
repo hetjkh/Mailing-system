@@ -4,8 +4,9 @@ import {
   webhookTimeoutMs,
 } from "./config.js";
 import type { GatewayDb } from "./db.js";
-import { getDeliveryReport, getTenantById } from "./db.js";
+import { getBatch, getDeliveryReport, getMessageByMid, getTenantById } from "./db.js";
 import { newId } from "./ids.js";
+import type { SendPayload } from "./types.js";
 
 export type WebhookJob = {
   id: string;
@@ -167,7 +168,7 @@ async function deliverWebhook(db: GatewayDb, job: WebhookJob): Promise<void> {
     return;
   }
 
-  const payload = buildDlrPayload(report);
+  const payload = buildDlrPayload(db, report);
   const result = await postWebhook(tenant.webhookUrl, tenant.webhookFormat, payload);
   logAttempt(db, job, tenant.webhookUrl, result);
 
@@ -187,22 +188,66 @@ async function deliverWebhook(db: GatewayDb, job: WebhookJob): Promise<void> {
   ).run(attempt, result.error ?? `HTTP ${result.status ?? "error"}`, new Date().toISOString(), job.id);
 }
 
-export function buildDlrPayload(report: Record<string, unknown>) {
+export function buildDlrPayload(db: GatewayDb, report: Record<string, unknown>) {
+  const messageId = String(report.message_id ?? "");
+  const stored = getMessageByMid(db, messageId);
+  const tenant = stored ? getTenantById(db, stored.tenant_id) : null;
+  const payload = stored ? (JSON.parse(stored.payload_json) as SendPayload) : {};
+  const message = payload.message ?? {};
+  const tags = tagFields(message.mtag);
+  const templateId =
+    message.template && typeof message.template === "object"
+      ? String((message.template as { templateId?: unknown }).templateId ?? "")
+      : "";
+  const batch = stored?.batch_id ? getBatch(db, stored.batch_id) : undefined;
+  const createdAt = stored?.created_at ?? String(report.processed_at ?? "");
+  const processedAt = String(report.processed_at ?? "");
   return {
-    MID: String(report.message_id ?? ""),
-    CustRef: String(report.cust_ref ?? ""),
-    "Processed Time": String(report.processed_at ?? ""),
+    MID: messageId,
+    CustRef: String(report.cust_ref ?? stored?.cust_ref ?? ""),
+    "Processed Time": processedAt,
+    ctime: dateOnly(processedAt),
+    sdate: dateOnly(createdAt),
     event_code: String(report.event_code ?? ""),
     status_desc: String(report.status_desc ?? ""),
     esp_reason: String(report.esp_reason ?? ""),
+    delay: delaySeconds(createdAt, processedAt),
     Status: String(report.status ?? ""),
-    subject: String(report.subject ?? ""),
-    from_email: String(report.from_email ?? ""),
+    subject: String(report.subject ?? message.subject ?? ""),
+    fromname: String(message.fromName ?? ""),
+    from_email: String(report.from_email ?? message.fromEmail ?? ""),
+    reply_to: String(message.replyTo ?? ""),
     to_email: String(report.to_email ?? ""),
     route: String(report.route ?? ""),
+    esme: tenant?.username ?? "",
     event_type: "dlr",
+    ...tags,
+    bulk_id: stored?.batch_id ?? "",
+    file_name: batch ? String(batch.filename ?? "") : "",
+    Template_id: templateId,
     attempt: Number(report.attempt ?? 0),
   };
+}
+
+export function tagFields(mtag: unknown): Record<string, string> {
+  const source = mtag && typeof mtag === "object" && !Array.isArray(mtag) ? (mtag as Record<string, unknown>) : {};
+  const tags: Record<string, string> = { mtag: String(source.mtag1 ?? source.mtag ?? "") };
+  for (let i = 1; i <= 10; i += 1) {
+    tags[`mtag${i}`] = String(source[`mtag${i}`] ?? "");
+    tags[`message_tag${i}`] = tags[`mtag${i}`]!;
+  }
+  return tags;
+}
+
+function dateOnly(value: string): string {
+  return value ? value.slice(0, 10) : "";
+}
+
+function delaySeconds(start: string, end: string): number {
+  const from = Date.parse(start);
+  const to = Date.parse(end);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
+  return Math.max(0, Math.round((to - from) / 1000));
 }
 
 async function postWebhook(

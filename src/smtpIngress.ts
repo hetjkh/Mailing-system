@@ -1,9 +1,12 @@
 import { createServer, type Socket } from "node:net";
+import { TLSSocket, createSecureContext, type SecureContext } from "node:tls";
 import type { FastifyRequest } from "fastify";
 import type { GatewayDb } from "./db.js";
 import { getTenantByUsername, listFromEmails } from "./db.js";
 import { verifySecret } from "./crypto.js";
+import { parseMimeMessage } from "./mimeParse.js";
 import { handleSendEmail } from "./sendEmail.js";
+import { loadTlsMaterial } from "./tls.js";
 
 type Session = {
   authed: boolean;
@@ -14,6 +17,7 @@ type Session = {
   dataMode: boolean;
   data: string;
   buffer: string;
+  secure: boolean;
 };
 
 export function startSmtpIngress(
@@ -23,7 +27,18 @@ export function startSmtpIngress(
 ): { close: () => void; ready: Promise<number> } {
   if (!port && port !== 0) return { close: () => undefined, ready: Promise.resolve(0) };
 
-  const server = createServer((socket) => handleSocket(db, requestFactory, socket));
+  let tls: SecureContext | null = null;
+  try {
+    const material = loadTlsMaterial();
+    tls = createSecureContext({ key: material.key, cert: material.cert });
+  } catch {
+    tls = null;
+  }
+
+  const server = createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    handleSocket(db, requestFactory, socket, tls);
+  });
   const ready = new Promise<number>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "0.0.0.0", () => {
@@ -38,6 +53,7 @@ function handleSocket(
   db: GatewayDb,
   requestFactory: (ip: string) => FastifyRequest,
   socket: Socket,
+  tls: SecureContext | null,
 ): void {
   const session: Session = {
     authed: false,
@@ -48,12 +64,23 @@ function handleSocket(
     dataMode: false,
     data: "",
     buffer: "",
+    secure: socket instanceof TLSSocket,
   };
+  bindSocket(db, requestFactory, socket, session, tls);
+}
+
+function bindSocket(
+  db: GatewayDb,
+  requestFactory: (ip: string) => FastifyRequest,
+  socket: Socket,
+  session: Session,
+  tls: SecureContext | null,
+): void {
   const ip = socket.remoteAddress ?? "127.0.0.1";
-  socket.write("220 email-gateway ESMTP ready\r\n");
+  if (!session.secure) socket.write("220 email-gateway ESMTP ready\r\n");
 
   socket.on("data", (chunk) => {
-    session.buffer += chunk.toString("utf8");
+    session.buffer += chunk.toString("latin1");
     if (session.dataMode) {
       const end = session.buffer.indexOf("\r\n.\r\n");
       if (end < 0) return;
@@ -68,97 +95,123 @@ function handleSocket(
     while (idx >= 0) {
       const line = session.buffer.slice(0, idx);
       session.buffer = session.buffer.slice(idx + 2);
-      handleLine(db, socket, session, line);
+      const upgraded = handleLine(db, socket, session, line, tls, requestFactory);
+      if (upgraded) return;
       if (session.dataMode) break;
       idx = session.buffer.indexOf("\r\n");
     }
   });
 }
 
-function handleLine(db: GatewayDb, socket: Socket, session: Session, line: string): void {
+function handleLine(
+  db: GatewayDb,
+  socket: Socket,
+  session: Session,
+  line: string,
+  tls: SecureContext | null,
+  requestFactory: (ip: string) => FastifyRequest,
+): boolean {
   const upper = line.toUpperCase();
   if (upper.startsWith("EHLO") || upper.startsWith("HELO")) {
-    socket.write("250-email-gateway\r\n250 AUTH LOGIN PLAIN\r\n");
-    return;
+    const caps = ["250-email-gateway"];
+    if (tls && !session.secure) caps.push("250-STARTTLS");
+    caps.push("250 AUTH LOGIN PLAIN");
+    socket.write(`${caps.join("\r\n")}\r\n`);
+    return false;
+  }
+  if (upper === "STARTTLS") {
+    if (!tls || session.secure) {
+      socket.write("502 Command not implemented\r\n");
+      return false;
+    }
+    socket.write("220 Ready to start TLS\r\n");
+    socket.removeAllListeners("data");
+    const secure = new TLSSocket(socket, { isServer: true, secureContext: tls });
+    secure.on("error", () => secure.destroy());
+    session.secure = true;
+    session.buffer = "";
+    bindSocket(db, requestFactory, secure, session, tls);
+    return true;
   }
   if (upper.startsWith("AUTH PLAIN")) {
     const token = line.slice(10).trim() || "";
     if (!token) {
       socket.write("334 \r\n");
       session.username = "__plain_wait__";
-      return;
+      return false;
     }
     authPlain(db, socket, session, token);
-    return;
+    return false;
   }
   if (session.username === "__plain_wait__") {
     session.username = "";
     authPlain(db, socket, session, line.trim());
-    return;
+    return false;
   }
   if (upper === "AUTH LOGIN") {
     socket.write(`334 ${Buffer.from("Username:").toString("base64")}\r\n`);
     session.username = "__login_user__";
-    return;
+    return false;
   }
   if (session.username === "__login_user__") {
     session.username = Buffer.from(line.trim(), "base64").toString("utf8");
     socket.write(`334 ${Buffer.from("Password:").toString("base64")}\r\n`);
     session.mailFrom = "__login_pass__";
-    return;
+    return false;
   }
   if (session.mailFrom === "__login_pass__") {
     const password = Buffer.from(line.trim(), "base64").toString("utf8");
     finishAuth(db, socket, session, session.username, password);
     session.mailFrom = "";
-    return;
+    return false;
   }
   if (upper.startsWith("MAIL FROM:")) {
     if (!session.authed) {
       socket.write("530 Authentication required\r\n");
-      return;
+      return false;
     }
     session.mailFrom = extractAddress(line.slice(10));
     session.rcptTo = [];
     socket.write("250 OK\r\n");
-    return;
+    return false;
   }
   if (upper.startsWith("RCPT TO:")) {
     if (!session.authed) {
       socket.write("530 Authentication required\r\n");
-      return;
+      return false;
     }
     session.rcptTo.push(extractAddress(line.slice(8)));
     socket.write("250 OK\r\n");
-    return;
+    return false;
   }
   if (upper === "DATA") {
     if (!session.authed || !session.mailFrom || session.rcptTo.length === 0) {
       socket.write("503 Bad sequence\r\n");
-      return;
+      return false;
     }
     session.dataMode = true;
     session.data = "";
     socket.write("354 End data with <CR><LF>.<CR><LF>\r\n");
-    return;
+    return false;
   }
   if (upper === "RSET") {
     session.mailFrom = "";
     session.rcptTo = [];
     session.data = "";
     socket.write("250 OK\r\n");
-    return;
+    return false;
   }
   if (upper === "QUIT") {
     socket.write("221 Bye\r\n");
     socket.end();
-    return;
+    return false;
   }
   if (upper === "NOOP") {
     socket.write("250 OK\r\n");
-    return;
+    return false;
   }
   socket.write("502 Command not implemented\r\n");
+  return false;
 }
 
 function authPlain(db: GatewayDb, socket: Socket, session: Session, token: string): void {
@@ -192,7 +245,7 @@ function finishData(
   session: Session,
   ip: string,
 ): void {
-  const parsed = parseSimpleMime(session.data);
+  const parsed = parseMimeMessage(session.data);
   const fromEmail = parsed.fromEmail || session.mailFrom || listFromEmails(db, session.tenantId)[0] || "";
   const result = handleSendEmail(
     db,
@@ -210,6 +263,7 @@ function finishData(
         subject: parsed.subject || "SMTP message",
         text: parsed.text,
         html: parsed.html,
+        attachments: parsed.attachments.length ? parsed.attachments : undefined,
       },
     },
     { tenantId: session.tenantId, ip, ingress: "smtp" },
@@ -223,65 +277,6 @@ function finishData(
   session.mailFrom = "";
   session.rcptTo = [];
   session.data = "";
-}
-
-function parseSimpleMime(raw: string): {
-  fromEmail: string;
-  fromName: string;
-  replyTo: string;
-  subject: string;
-  text: string;
-  html: string;
-  custRef: string;
-  includeFooter: string;
-} {
-  const split = raw.indexOf("\r\n\r\n");
-  const headerText = split >= 0 ? raw.slice(0, split) : raw;
-  const body = split >= 0 ? raw.slice(split + 4) : "";
-  const headers = parseHeaders(headerText);
-  const from = headers.from ?? "";
-  const fromEmail = extractAddress(from);
-  const fromName = from.includes("<") ? from.split("<")[0]!.replaceAll('"', "").trim() : "SMTP";
-  const contentType = (headers["content-type"] ?? "text/plain").toLowerCase();
-  let text = "";
-  let html = "";
-  if (contentType.includes("multipart/")) {
-    const boundary = /boundary="?([^";]+)"?/i.exec(headers["content-type"] ?? "")?.[1];
-    if (boundary) {
-      for (const part of body.split(`--${boundary}`)) {
-        const lower = part.toLowerCase();
-        const partSplit = part.indexOf("\r\n\r\n");
-        const partBody = partSplit >= 0 ? part.slice(partSplit + 4).trim() : "";
-        if (lower.includes("text/html")) html = partBody;
-        else if (lower.includes("text/plain")) text = partBody;
-      }
-    }
-  } else if (contentType.includes("text/html")) {
-    html = body;
-  } else {
-    text = body;
-  }
-  return {
-    fromEmail,
-    fromName,
-    replyTo: extractAddress(headers["reply-to"] ?? fromEmail),
-    subject: headers.subject ?? "",
-    text,
-    html,
-    custRef: headers["x-cust-ref"] ?? "",
-    includeFooter: headers["x-include-footer"] ?? "yes",
-  };
-}
-
-function parseHeaders(raw: string): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const unfolded = raw.replace(/\r\n[ \t]/g, " ");
-  for (const line of unfolded.split("\r\n")) {
-    const idx = line.indexOf(":");
-    if (idx < 0) continue;
-    headers[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
-  }
-  return headers;
 }
 
 function extractAddress(value: string): string {

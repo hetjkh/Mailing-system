@@ -25,10 +25,16 @@ async function smtpDialog(port: number, lines: string[]): Promise<string> {
     let buffer = "";
     const replies: string[] = [];
     let step = 0;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      socket.end();
+      resolve(replies.join(""));
+    };
     const sendNext = () => {
       if (step >= lines.length) {
-        socket.end();
-        resolve(replies.join(""));
+        finish();
         return;
       }
       socket.write(`${lines[step]}\r\n`);
@@ -41,12 +47,20 @@ async function smtpDialog(port: number, lines: string[]): Promise<string> {
       for (const part of parts) {
         if (!part) continue;
         replies.push(`${part}\n`);
-        if (part.startsWith("220") || part.startsWith("250") || part.startsWith("235") || part.startsWith("334") || part.startsWith("354")) {
+        if (
+          part.startsWith("220") ||
+          part.startsWith("221") ||
+          part.startsWith("250 ") ||
+          part.startsWith("235") ||
+          part.startsWith("334") ||
+          part.startsWith("354")
+        ) {
           sendNext();
         }
       }
     });
     socket.on("error", reject);
+    socket.on("end", finish);
   });
 }
 

@@ -1,0 +1,3717 @@
+{
+  "info": {
+    "_postman_id": "7c2d1a90-4b18-4f3e-9c21-emailgateway01",
+    "name": "Email Gateway API",
+    "description": "Complete Postman collection for the Node gateway and every dashboard test action.\n\nStart API: `npm start` → http://127.0.0.1:3000\nStart dashboard: `npm run dashboard` → http://127.0.0.1:3001\n\nImport this collection and `Email-Gateway-Local.postman_environment.json`.\n\nRun folder 00 Setup first. Then send, templates, bulk, traffic types, query API, DLR, tracking, webhooks, and admin.\n\nNon-HTTP ingress (cannot run in Postman HTTP):\n- SMTP AUTH on port 2525 with demo / demo-pass\n- SFTP/CSV drop: data/sftp/inbox/demo__campaign.csv\n\nPOST /sendEmail returns HTTP 200 even on API errors. Check requestStatus and statusCode.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const value = 'pm' + Date.now();",
+          "pm.collectionVariables.set('custRef', value);",
+          "pm.environment.set('custRef', value);"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3000"
+    },
+    {
+      "key": "dashboardUrl",
+      "value": "http://127.0.0.1:3001"
+    },
+    {
+      "key": "userName",
+      "value": "demo"
+    },
+    {
+      "key": "password",
+      "value": "demo-pass"
+    },
+    {
+      "key": "apiKey",
+      "value": "demo-key"
+    },
+    {
+      "key": "adminKey",
+      "value": "dev-admin-key"
+    },
+    {
+      "key": "fromEmail",
+      "value": "alerts@example.com"
+    },
+    {
+      "key": "replyTo",
+      "value": "alerts@example.com"
+    },
+    {
+      "key": "recipient",
+      "value": "user@example.com"
+    },
+    {
+      "key": "recipient2",
+      "value": "second@example.com"
+    },
+    {
+      "key": "recipient3",
+      "value": "third@example.com"
+    },
+    {
+      "key": "tenantId",
+      "value": ""
+    },
+    {
+      "key": "promoTenantId",
+      "value": ""
+    },
+    {
+      "key": "promoUser",
+      "value": ""
+    },
+    {
+      "key": "semiTenantId",
+      "value": ""
+    },
+    {
+      "key": "semiUser",
+      "value": ""
+    },
+    {
+      "key": "messageId",
+      "value": ""
+    },
+    {
+      "key": "batchId",
+      "value": ""
+    },
+    {
+      "key": "custRef",
+      "value": "pm001"
+    },
+    {
+      "key": "openToken",
+      "value": ""
+    },
+    {
+      "key": "clickToken",
+      "value": ""
+    },
+    {
+      "key": "unsubscribeToken",
+      "value": ""
+    },
+    {
+      "key": "newApiKey",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 Setup",
+      "description": "Run these first. They save tenantId and prepare the demo account for bulk sends.",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET dashboard proxy /gateway/health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Same health check through the dashboard rewrite. Requires dashboard on port 3001."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.request.url = pm.variables.get('dashboardUrl') + '/gateway/health';"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/tenants",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH demo maxRecipients=10 for bulk",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}"
+              ]
+            },
+            "description": "Demo tenant starts with maxRecipients=1. Bulk Multiple sends need a higher limit.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"maxRecipients\": 10,\n  \"trafficType\": \"pure_trans\",\n  \"active\": true,\n  \"apiAccess\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PUT webhook to demo receiver",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "webhook"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"http://127.0.0.1:3000/demo/webhook\",\n  \"format\": \"json\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /admin/tenants/:id/templates",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "templates"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 Single send — types and auth",
+      "description": "Dashboard Phase 1 Send tab plus extra body types.",
+      "item": [
+        {
+          "name": "HTML + text (username/password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "HTML only",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<h1>HTML only</h1><p>No plain text body.</p>\",\n    \"text\": \"\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Text only",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"\",\n    \"text\": \"Plain text only email.\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "includeFooter=no",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"no\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "API key in body",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"key\": \"{{apiKey}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bearer API key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{apiKey}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Basic auth header",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{userName}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tags + attachment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\",\n    \"mtag\": {\n      \"mtag1\": \"postman\",\n      \"mtag2\": \"campaign\"\n    },\n    \"attachments\": [\n      {\n        \"name\": \"note.txt\",\n        \"attachmentData\": \"aGVsbG8gcG9zdG1hbg==\"\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard default payload",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"includeFooter\": \"yes\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from the email gateway dashboard.</p>\",\n    \"text\": \"Hello from the email gateway dashboard.\",\n    \"subject\": \"Dashboard test\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Dashboard\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Templates",
+      "description": "Dashboard Phase 4 Content tab: create templates, then send with placeholders, groups, and attachments.",
+      "item": [
+        {
+          "name": "Upsert WELCOME template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "templates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"WELCOME\",\n  \"html\": \"<p>Hello {{name}}</p><p><a href=\\\"https://example.com\\\">Visit our site</a></p>\",\n  \"text\": \"Hello {{name}}\\nVisit https://example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Upsert template without placeholders",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "templates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"HTML_TMPL_ID_without_PH\",\n  \"html\": \"<p>Hello</p>\",\n  \"text\": \"Hello\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Upsert grouped OTP template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "templates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"OTP_LOGIN\",\n  \"groupId\": \"otp\",\n  \"html\": \"<p>Your login code is {{code}}</p>\",\n  \"text\": \"Your login code is {{code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Upsert reminder template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "templates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"REMINDER\",\n  \"groupId\": \"semi\",\n  \"html\": \"<p>Hi {{name}}, this is a reminder for {{item}}.</p>\",\n  \"text\": \"Hi {{name}}, this is a reminder for {{item}}.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List templates",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "templates"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Send WELCOME template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"\",\n    \"text\": \"\",\n    \"subject\": \"Welcome template\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\",\n    \"template\": {\n      \"templateId\": \"WELCOME\",\n      \"templateValues\": {\n        \"name\": \"Postman\"\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send template without placeholders",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"\",\n    \"text\": \"\",\n    \"subject\": \"No placeholder template\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\",\n    \"template\": {\n      \"templateId\": \"HTML_TMPL_ID_without_PH\",\n      \"templateValues\": {}\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send grouped OTP template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"\",\n    \"text\": \"\",\n    \"subject\": \"OTP login\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\",\n    \"template\": {\n      \"templateId\": \"OTP_LOGIN\",\n      \"groupId\": \"otp\",\n      \"templateValues\": {\n        \"code\": \"482913\"\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard template + attachment send",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"\",\n    \"text\": \"\",\n    \"subject\": \"Phase 4 template send\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Dashboard\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\",\n    \"template\": {\n      \"templateId\": \"WELCOME\",\n      \"templateValues\": {\n        \"name\": \"Het\"\n      }\n    },\n    \"attachments\": [\n      {\n        \"name\": \"note.txt\",\n        \"attachmentData\": \"aGVsbG8gZnJvbSBkYXNoYm9hcmQ=\"\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT footer",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/footer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "footer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"footerText\": \"You received this email from an authorized sender.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET credit units quote",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/credit-units?bytes=103424",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "credit-units"
+              ],
+              "query": [
+                {
+                  "key": "bytes",
+                  "value": "103424"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Bulk email",
+      "description": "Two bulk styles: one send with many recipients, and CSV/JSONL campaign batches used by the dashboard Ingress tab.",
+      "item": [
+        {
+          "name": "Multiple recipients in one send",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "description": "Run 00 Setup first so maxRecipients is 10.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Multiple\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Bulk multiple recipients\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}},{{recipient2}},{{recipient3}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Multiple recipients with semicolon list",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Multiple\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Bulk semicolon recipients\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}};{{recipient2}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV batch campaign",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "batches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filename\": \"dashboard.csv\",\n  \"format\": \"csv\",\n  \"content\": \"toEmail,custRef,subject,text\\na@example.com,batch-1,Batch A,Hello A\\nb@example.com,batch-2,Batch B,Hello B\\nc@example.com,batch-3,Batch C,Hello C\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "JSONL batch campaign",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "batches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filename\": \"campaign.jsonl\",\n  \"format\": \"jsonl\",\n  \"content\": \"{\\\"toEmail\\\":\\\"a@example.com\\\",\\\"custRef\\\":\\\"j1\\\",\\\"subject\\\":\\\"JSONL A\\\",\\\"text\\\":\\\"Hello A\\\"}\\n{\\\"toEmail\\\":\\\"b@example.com\\\",\\\"custRef\\\":\\\"j2\\\",\\\"subject\\\":\\\"JSONL B\\\",\\\"text\\\":\\\"Hello B\\\"}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV batch with WELCOME template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "batches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filename\": \"welcome-batch.csv\",\n  \"format\": \"csv\",\n  \"content\": \"toEmail,custRef,subject,templateId,name\\na@example.com,tb1,Welcome A,WELCOME,Alice\\nb@example.com,tb2,Welcome B,WELCOME,Bob\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV batch HTML + text",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "batches"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filename\": \"html-batch.csv\",\n  \"format\": \"csv\",\n  \"content\": \"toEmail,custRef,subject,text,html\\na@example.com,h1,HTML A,Hello A,<p>Hello A</p>\\nb@example.com,h2,HTML B,Hello B,<p>Hello B</p>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/batches",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "batches"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Traffic types",
+      "description": "Dashboard Phase 6: pure_trans, semi_trans, promotional. Promotional mail needs consent and footer=yes.",
+      "item": [
+        {
+          "name": "Create semi-transactional tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Semi Tenant\",\n  \"username\": \"semi-{{$timestamp}}\",\n  \"password\": \"semi-pass\",\n  \"credits\": 50,\n  \"trafficType\": \"semi_trans\",\n  \"maxRecipients\": 5,\n  \"allowedIps\": [\n    \"127.0.0.1\",\n    \"::1\"\n  ],\n  \"fromAddresses\": [\n    {\n      \"email\": \"alerts@example.com\",\n      \"displayName\": \"Alerts\"\n    }\n  ],\n  \"replyTo\": [\n    \"alerts@example.com\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "const json = pm.response.json();",
+                  "if (json.tenant?.id) { pm.collectionVariables.set('semiTenantId', json.tenant.id); pm.environment.set('semiTenantId', json.tenant.id); }",
+                  "if (json.tenant?.username) { pm.collectionVariables.set('semiUser', json.tenant.username); pm.environment.set('semiUser', json.tenant.username); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send semi-transactional reminder template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{semiUser}}\",\n  \"password\": \"semi-pass\",\n  \"includeFooter\": \"yes\",\n  \"trafficType\": \"semi_trans\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hi {{name}}, this is a reminder for {{item}}.</p>\",\n    \"text\": \"Hi {{name}}, this is a reminder for {{item}}.\",\n    \"subject\": \"Appointment reminder\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create promotional tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Promo Tenant\",\n  \"username\": \"promo-{{$timestamp}}\",\n  \"password\": \"promo-pass\",\n  \"credits\": 50,\n  \"trafficType\": \"promotional\",\n  \"maxRecipients\": 5,\n  \"allowedIps\": [\n    \"127.0.0.1\",\n    \"::1\"\n  ],\n  \"fromAddresses\": [\n    {\n      \"email\": \"alerts@example.com\",\n      \"displayName\": \"Alerts\"\n    }\n  ],\n  \"replyTo\": [\n    \"alerts@example.com\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.expect(pm.response.code).to.eql(201));",
+                  "const json = pm.response.json();",
+                  "if (json.tenant?.id) { pm.collectionVariables.set('promoTenantId', json.tenant.id); pm.environment.set('promoTenantId', json.tenant.id); }",
+                  "if (json.tenant?.username) { pm.collectionVariables.set('promoUser', json.tenant.username); pm.environment.set('promoUser', json.tenant.username); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Promo send without consent → 218",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{promoUser}}\",\n  \"password\": \"promo-pass\",\n  \"includeFooter\": \"yes\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Promo blocked\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('blocked', () => pm.expect(pm.response.json().statusCode).to.eql('218'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add promotional consent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{promoTenantId}}/consent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{promoTenantId}}",
+                "consent"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{recipient}}\",\n  \"source\": \"dashboard\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List promotional consent",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{promoTenantId}}/consent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{promoTenantId}}",
+                "consent"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Promo send with consent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{promoUser}}\",\n  \"password\": \"promo-pass\",\n  \"includeFooter\": \"yes\",\n  \"trafficType\": \"promotional\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Special offer</p>\",\n    \"text\": \"Special offer\",\n    \"subject\": \"Promo offer\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Restore demo to pure_trans",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trafficType\": \"pure_trans\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Query-string and form send",
+      "description": "Dashboard Phase 6 query-string API. GET /email and POST /email.",
+      "item": [
+        {
+          "name": "GET /email dashboard query send",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/email?uname={{userName}}&pass={{password}}&fromEmail={{fromEmail}}&fromName=Dashboard&replyTo={{replyTo}}&toEmail={{recipient}}&subject=Query string test&msgPlain=Hello from the query-string API.&custRef={{custRef}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "email"
+              ],
+              "query": [
+                {
+                  "key": "uname",
+                  "value": "{{userName}}"
+                },
+                {
+                  "key": "pass",
+                  "value": "{{password}}"
+                },
+                {
+                  "key": "fromEmail",
+                  "value": "{{fromEmail}}"
+                },
+                {
+                  "key": "fromName",
+                  "value": "Dashboard"
+                },
+                {
+                  "key": "replyTo",
+                  "value": "{{replyTo}}"
+                },
+                {
+                  "key": "toEmail",
+                  "value": "{{recipient}}"
+                },
+                {
+                  "key": "subject",
+                  "value": "Query string test"
+                },
+                {
+                  "key": "msgPlain",
+                  "value": "Hello from the query-string API."
+                },
+                {
+                  "key": "custRef",
+                  "value": "{{custRef}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /email with WELCOME template",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/email?uname={{userName}}&pass={{password}}&fromEmail={{fromEmail}}&fromName=Alerts&replyTo={{replyTo}}&toEmail={{recipient}}&subject=Query template&TemplateID=WELCOME&TemplateValues=name:{QueryUser}&custRef={{custRef}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "email"
+              ],
+              "query": [
+                {
+                  "key": "uname",
+                  "value": "{{userName}}"
+                },
+                {
+                  "key": "pass",
+                  "value": "{{password}}"
+                },
+                {
+                  "key": "fromEmail",
+                  "value": "{{fromEmail}}"
+                },
+                {
+                  "key": "fromName",
+                  "value": "Alerts"
+                },
+                {
+                  "key": "replyTo",
+                  "value": "{{replyTo}}"
+                },
+                {
+                  "key": "toEmail",
+                  "value": "{{recipient}}"
+                },
+                {
+                  "key": "subject",
+                  "value": "Query template"
+                },
+                {
+                  "key": "TemplateID",
+                  "value": "WELCOME"
+                },
+                {
+                  "key": "TemplateValues",
+                  "value": "name:{QueryUser}"
+                },
+                {
+                  "key": "custRef",
+                  "value": "{{custRef}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /email with API key",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/email?key={{apiKey}}&fromEmail={{fromEmail}}&fromName=Alerts&replyTo={{replyTo}}&toEmail={{recipient}}&subject=Query key send&msgPlain=Hello with API key&msgHTML=<p>Hello with API key</p>&custRef={{custRef}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "email"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "{{apiKey}}"
+                },
+                {
+                  "key": "fromEmail",
+                  "value": "{{fromEmail}}"
+                },
+                {
+                  "key": "fromName",
+                  "value": "Alerts"
+                },
+                {
+                  "key": "replyTo",
+                  "value": "{{replyTo}}"
+                },
+                {
+                  "key": "toEmail",
+                  "value": "{{recipient}}"
+                },
+                {
+                  "key": "subject",
+                  "value": "Query key send"
+                },
+                {
+                  "key": "msgPlain",
+                  "value": "Hello with API key"
+                },
+                {
+                  "key": "msgHTML",
+                  "value": "<p>Hello with API key</p>"
+                },
+                {
+                  "key": "custRef",
+                  "value": "{{custRef}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /email with attachment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/email?uname={{userName}}&pass={{password}}&fromEmail={{fromEmail}}&fromName=Alerts&replyTo={{replyTo}}&toEmail={{recipient}}&subject=Query attachment&msgPlain=See attached&attachment_count=1&attachment_name_0=note.txt&attachment_data_0=aGVsbG8gcG9zdG1hbg==&custRef={{custRef}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "email"
+              ],
+              "query": [
+                {
+                  "key": "uname",
+                  "value": "{{userName}}"
+                },
+                {
+                  "key": "pass",
+                  "value": "{{password}}"
+                },
+                {
+                  "key": "fromEmail",
+                  "value": "{{fromEmail}}"
+                },
+                {
+                  "key": "fromName",
+                  "value": "Alerts"
+                },
+                {
+                  "key": "replyTo",
+                  "value": "{{replyTo}}"
+                },
+                {
+                  "key": "toEmail",
+                  "value": "{{recipient}}"
+                },
+                {
+                  "key": "subject",
+                  "value": "Query attachment"
+                },
+                {
+                  "key": "msgPlain",
+                  "value": "See attached"
+                },
+                {
+                  "key": "attachment_count",
+                  "value": "1"
+                },
+                {
+                  "key": "attachment_name_0",
+                  "value": "note.txt"
+                },
+                {
+                  "key": "attachment_data_0",
+                  "value": "aGVsbG8gcG9zdG1hbg=="
+                },
+                {
+                  "key": "custRef",
+                  "value": "{{custRef}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /email form send",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "email"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "uname",
+                  "value": "{{userName}}",
+                  "type": "text"
+                },
+                {
+                  "key": "pass",
+                  "value": "{{password}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fromEmail",
+                  "value": "{{fromEmail}}",
+                  "type": "text"
+                },
+                {
+                  "key": "fromName",
+                  "value": "Alerts",
+                  "type": "text"
+                },
+                {
+                  "key": "replyTo",
+                  "value": "{{replyTo}}",
+                  "type": "text"
+                },
+                {
+                  "key": "toEmail",
+                  "value": "{{recipient}}",
+                  "type": "text"
+                },
+                {
+                  "key": "subject",
+                  "value": "Form send from Postman",
+                  "type": "text"
+                },
+                {
+                  "key": "msgPlain",
+                  "value": "Hello from form body",
+                  "type": "text"
+                },
+                {
+                  "key": "msgHTML",
+                  "value": "<p>Hello from form body</p>",
+                  "type": "text"
+                },
+                {
+                  "key": "includeFooter",
+                  "value": "yes",
+                  "type": "text"
+                },
+                {
+                  "key": "custRef",
+                  "value": "{{custRef}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}",
+                  "pm.test('accepted', () => pm.expect(pm.response.json().requestStatus).to.eql('success'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 Delivery reports",
+      "description": "Dashboard Phase 2 Delivery tab.",
+      "item": [
+        {
+          "name": "POST /getDlr",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/getDlr",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "getDlr"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"messageId\": \"{{messageId}}\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /admin/messages",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "messages"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/messages/:messageId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/messages/{{messageId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "messages",
+                "{{messageId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/messages/:messageId/events",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/messages/{{messageId}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "messages",
+                "{{messageId}}",
+                "events"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Tracking",
+      "description": "Dashboard Phase 5. Send HTML with a link, wait for delivery, then load message tracking tokens.",
+      "item": [
+        {
+          "name": "Load tracking tokens from message",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/messages/{{messageId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "messages",
+                "{{messageId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = {};",
+                  "try { json = pm.response.json(); } catch (e) { json = {}; }",
+                  "const setVar = (key, value) => { if (!value) return; pm.collectionVariables.set(key, value); pm.environment.set(key, value); };",
+                  "if (json.tenants) {",
+                  "  const demo = json.tenants.find((item) => item.username === pm.collectionVariables.get('userName')) || json.tenants[0];",
+                  "  if (demo?.id) setVar('tenantId', demo.id);",
+                  "}",
+                  "if (json.tenant?.id) setVar('tenantId', json.tenant.id);",
+                  "if (json.id && json.username) setVar('tenantId', json.id);",
+                  "if (json.apiKey) setVar('newApiKey', json.apiKey);",
+                  "if (json.messageId) setVar('messageId', json.messageId);",
+                  "if (json.messages?.[0]?.message_id) setVar('messageId', json.messages[0].message_id);",
+                  "if (json.batchId) setVar('batchId', json.batchId);",
+                  "for (const item of json.tracking || []) {",
+                  "  if (item.kind === 'open') setVar('openToken', item.token);",
+                  "  if (item.kind === 'click') setVar('clickToken', item.token);",
+                  "  if (item.kind === 'unsubscribe') setVar('unsubscribeToken', item.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Simulate open pixel",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/t/o/{{openToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                "o",
+                "{{openToken}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Simulate click redirect",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/t/c/{{clickToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                "c",
+                "{{clickToken}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Simulate unsubscribe page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/t/u/{{unsubscribeToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                "u",
+                "{{unsubscribeToken}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "One-click unsubscribe POST",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/t/u/{{unsubscribeToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "t",
+                "u",
+                "{{unsubscribeToken}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Load engagement events",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/messages/{{messageId}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "messages",
+                "{{messageId}}",
+                "events"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Webhooks",
+      "description": "Dashboard Phase 3 Webhooks tab.",
+      "item": [
+        {
+          "name": "Save webhook JSON format",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "webhook"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"http://127.0.0.1:3000/demo/webhook\",\n  \"format\": \"json\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Save webhook query format",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "webhook"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"http://127.0.0.1:3000/demo/webhook\",\n  \"format\": \"query\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /demo/webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/demo/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "demo",
+                "webhook"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"messageId\": \"{{messageId}}\",\n  \"status\": \"sent\",\n  \"eventCode\": \"2.0.0\",\n  \"recipient\": \"{{recipient}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /demo/webhook events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/demo/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "demo",
+                "webhook"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Admin tenants",
+      "description": "Dashboard Phase 0 Tenants tab plus remaining admin routes.",
+      "item": [
+        {
+          "name": "Create tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test Tenant\",\n  \"username\": \"tester-{{$timestamp}}\",\n  \"password\": \"tester-pass\",\n  \"credits\": 50,\n  \"allowedIps\": [\n    \"127.0.0.1\",\n    \"::1\"\n  ],\n  \"fromAddresses\": [\n    {\n      \"email\": \"alerts@example.com\"\n    }\n  ],\n  \"replyTo\": [\n    \"alerts@example.com\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET tenant by id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deactivate tenant",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Activate tenant",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Replace IP allowlist",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/ips",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "ips"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ips\": [\n    \"127.0.0.1\",\n    \"::1\",\n    \"::ffff:127.0.0.1\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Add from address",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/from-addresses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "from-addresses"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alerts@example.com\",\n  \"displayName\": \"Alerts\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Add reply-to",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/reply-to",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "reply-to"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alerts@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Add credits",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/credits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "credits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"delta\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blacklist recipient",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/suppression",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "suppression"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"blocked@example.com\",\n  \"reason\": \"blacklist\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Unsubscribe suppression",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/suppression",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "suppression"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"left@example.com\",\n  \"reason\": \"unsubscribe\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Add demo consent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/consent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "consent"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{recipient}}\",\n  \"source\": \"dashboard\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List demo consent",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-admin-key",
+                "value": "{{adminKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants/{{tenantId}}/consent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants",
+                "{{tenantId}}",
+                "consent"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Negative tests",
+      "description": "HTTP status is still 200 for send APIs. Read statusCode.",
+      "item": [
+        {
+          "name": "Bad password → 201",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"wrong-password\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Unknown from → 209",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"other@example.com\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Unknown reply-to → 210",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"other@example.com\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Invalid recipient → 202",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"not-an-email\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank subject → 213",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"   \",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Unknown template → 207",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"\",\n    \"text\": \"\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}}\",\n    \"template\": {\n      \"templateId\": \"missing\",\n      \"templateValues\": {}\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Single request with 2 recipients → 220",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.0\",\n  \"userName\": \"{{userName}}\",\n  \"password\": \"{{password}}\",\n  \"includeFooter\": \"yes\",\n  \"requestType\": \"Single\",\n  \"message\": {\n    \"custRef\": \"{{custRef}}\",\n    \"html\": \"<p>Hello from Postman</p><p><a href=\\\"https://example.com/offer\\\">Offer</a></p>\",\n    \"text\": \"Hello from Postman https://example.com/offer\",\n    \"subject\": \"Postman send check\",\n    \"fromEmail\": \"{{fromEmail}}\",\n    \"fromName\": \"Alerts\",\n    \"replyTo\": \"{{replyTo}}\",\n    \"recipient\": \"{{recipient}},{{recipient2}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Missing JSON content-type → 216",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sendEmail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sendEmail"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "not-json"
+            }
+          }
+        },
+        {
+          "name": "Admin without key → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/tenants",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "tenants"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

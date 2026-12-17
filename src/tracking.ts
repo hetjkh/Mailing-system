@@ -1,8 +1,10 @@
 import { publicBaseUrl } from "./config.js";
 import type { GatewayDb } from "./db.js";
+import { getMessageByMid, getTenantById, listDeliveryReports } from "./db.js";
 import { newId, newToken } from "./ids.js";
 import type { BuiltMail } from "./mime.js";
-import { enqueueEngagementWebhook } from "./webhook.js";
+import type { SendPayload } from "./types.js";
+import { enqueueEngagementWebhook, tagFields } from "./webhook.js";
 
 export type TrackingToken = {
   token: string;
@@ -81,7 +83,7 @@ export function recordEngagement(
     createdAt.toISOString(),
   );
 
-  const payload = buildEngagementPayload(token, eventType, createdAt, destinationUrl, ipAddress);
+  const payload = buildEngagementPayload(db, token, eventType, createdAt, destinationUrl, ipAddress);
   enqueueEngagementWebhook(db, token.tenant_id, eventId, token.message_id, payload);
   return eventId;
 }
@@ -93,6 +95,7 @@ export function suppressUnsubscribed(db: GatewayDb, token: TrackingToken): void 
 }
 
 function buildEngagementPayload(
+  db: GatewayDb,
   token: TrackingToken,
   eventType: "1" | "2" | "unsubscribe",
   createdAt: Date,
@@ -101,20 +104,49 @@ function buildEngagementPayload(
 ) {
   const eventDate = createdAt.toISOString().slice(0, 10);
   const eventTime = createdAt.toISOString().slice(11, 19);
+  const stored = getMessageByMid(db, token.message_id);
+  const tenant = getTenantById(db, token.tenant_id);
+  const sendPayload = stored ? (JSON.parse(stored.payload_json) as SendPayload) : {};
+  const message = sendPayload.message ?? {};
+  const reports = listDeliveryReports(db, token.message_id);
+  const latest = reports.at(-1);
+  const deliveredAt = latest ? String(latest.processed_at ?? "") : stored?.created_at ?? "";
+  const templateId =
+    message.template && typeof message.template === "object"
+      ? String((message.template as { templateId?: unknown }).templateId ?? "")
+      : "";
   const payload: Record<string, unknown> = {
     message_id: token.message_id,
     MID: token.message_id,
     CustRef: token.cust_ref,
+    Cust_ref: token.cust_ref,
+    customer_reference_id: token.cust_ref,
     to_email: token.to_email,
     To_Email: token.to_email,
     event_type: eventType,
     event_date: eventDate,
     event_time: eventTime,
+    EVENT_DATE_TIME: createdAt.toISOString(),
+    ESME_Address: tenant?.username ?? "",
+    ESME_ADDRESS: tenant?.username ?? "",
+    From_Email: String(message.fromEmail ?? ""),
+    from_email: String(message.fromEmail ?? ""),
+    from_name: String(message.fromName ?? ""),
+    subject: String(message.subject ?? ""),
+    replyto_email: String(message.replyTo ?? ""),
+    delivery_date: deliveredAt.slice(0, 10),
+    SEND_DATE_TIME: stored?.created_at ?? "",
+    email_send_date: (stored?.created_at ?? "").slice(0, 10),
+    email_send_time: (stored?.created_at ?? "").slice(11, 19),
+    TemplateID: templateId,
+    TEMPLATE_ID: templateId,
+    ...tagFields(message.mtag),
   };
   if (eventType === "2") payload.destination_url = destinationUrl ?? "";
   if (eventType === "unsubscribe") {
     payload.Unsubscribe_Time = createdAt.toISOString();
     payload.IP_ADDRESS = ipAddress ?? "";
+    payload.EVENT = "unsubscribe";
   }
   return payload;
 }

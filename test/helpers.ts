@@ -13,6 +13,8 @@ export function setup() {
   const dir = mkdtempSync(join(tmpdir(), "email-gateway-"));
   process.env.SFTP_INBOX_DIR = join(dir, "sftp", "inbox");
   process.env.SFTP_PROCESSED_DIR = join(dir, "sftp", "processed");
+  process.env.TLS_DIR = join(dir, "tls");
+  process.env.PUBLIC_BASE_URL = "http://127.0.0.1:3000";
   const db = openDb(join(dir, "test.sqlite"));
   const created = createTenant(db, {
     name: "Test Tenant",

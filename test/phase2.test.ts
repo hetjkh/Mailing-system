@@ -125,7 +125,7 @@ describe("phase 2 delivery and DLR", () => {
     const transport = mockTransport(() => {
       attempts += 1;
       if (attempts === 1) {
-        return { ok: false, responseCode: 450, response: "450 mailbox busy" };
+        return { ok: false, errorCode: "ETIMEDOUT", response: "connection timed out" };
       }
       return { ok: true, responseCode: 250, response: "250 OK" };
     });

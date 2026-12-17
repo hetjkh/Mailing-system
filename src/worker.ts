@@ -23,11 +23,13 @@ import { enqueueWebhook, processDueWebhooks } from "./webhook.js";
 import { processQueuedBatches } from "./batch.js";
 import { stubRequest } from "./auth.js";
 
-export async function processDueJobs(db: GatewayDb, transport: MailTransport, limit = 10): Promise<number> {
+export async function processDueJobs(db: GatewayDb, transport: MailTransport, limit = 20): Promise<number> {
   enqueueAcceptedMessages(db);
   const jobs = claimDueJobs(db, limit);
-  for (const job of jobs) {
-    await processJob(db, transport, job);
+  const concurrency = Math.max(1, Number(process.env.DELIVERY_CONCURRENCY ?? 8));
+  for (let i = 0; i < jobs.length; i += concurrency) {
+    const slice = jobs.slice(i, i + concurrency);
+    await Promise.all(slice.map((job) => processJob(db, transport, job)));
   }
   return jobs.length;
 }
@@ -37,8 +39,8 @@ export function startDeliveryWorker(db: GatewayDb, transport: MailTransport): ()
   const tick = async () => {
     if (stopped) return;
     try {
-      processQueuedBatches(db, stubRequest());
-      await processDueJobs(db, transport);
+      await processQueuedBatches(db, stubRequest(), { rowBudget: 500 });
+      await processDueJobs(db, transport, Number(process.env.DELIVERY_BATCH_SIZE ?? 20));
       await processDueWebhooks(db);
     } catch (error) {
       console.error("delivery worker error", error);
