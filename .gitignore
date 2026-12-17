@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+*.sqlite
+*.sqlite-*
+.env
+*.log
+dashboard/.next/
+dashboard/node_modules/
+dashboard/out/
