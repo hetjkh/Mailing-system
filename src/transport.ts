@@ -23,6 +23,7 @@ function smtpTransport(smtp: NonNullable<ReturnType<typeof smtpConfig>>): MailTr
     secure: smtp.secure,
     requireTLS: smtp.requireTLS,
     auth: smtp.auth,
+    tls: smtp.tls,
   });
 
   return {

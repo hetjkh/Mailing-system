@@ -28,6 +28,8 @@ import {
   panelSetWebhook,
   panelDlr,
   panelTemplates,
+  panelSaveTemplate,
+  panelDeleteTemplate,
   requirePanel,
 } from "./panel.js";
 import { ftpPort, httpsPort, sftpPort, smtpIngressPort } from "./config.js";
@@ -173,6 +175,23 @@ export function buildApp(db: GatewayDb, options: { https?: { key: Buffer; cert: 
     const tenantId = requirePanel(db, request, reply);
     if (!tenantId) return;
     return { templates: panelTemplates(db, tenantId) };
+  });
+
+  app.post("/panel/templates", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = (request.body ?? {}) as { templateId?: string; html?: string; text?: string; groupId?: string | null };
+    const saved = panelSaveTemplate(db, tenantId, body);
+    if (!saved.ok) return reply.code(400).send({ error: saved.error });
+    return saved;
+  });
+
+  app.delete("/panel/templates/:templateId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const templateId = (request.params as { templateId: string }).templateId;
+    if (!panelDeleteTemplate(db, tenantId, templateId)) return reply.code(404).send({ error: "template not found" });
+    return { ok: true };
   });
 
   app.get("/panel/messages/:messageId", async (request, reply) => {

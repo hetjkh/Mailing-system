@@ -1,4 +1,16 @@
 @import "tailwindcss";
+@import "../components/ui/corbel-theme.css";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --font-sans: var(--font-urbanist);
+  --font-mono: var(--font-geist-mono);
+}
 
 :root {
   --bg: #0f1419;
@@ -11,6 +23,12 @@
   --good: #3ecf8e;
   --bad: #f07178;
   --warn: #e6b450;
+  --background: #0f1419;
+  --foreground: #e8eef4;
+  --muted-foreground: #93a4b5;
+  --border: #2b3846;
+  --card: #171e27;
+  --primary: #3d9cf0;
 }
 
 html,
@@ -29,4 +47,16 @@ select,
 textarea,
 button {
   font: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

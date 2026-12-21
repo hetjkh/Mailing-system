@@ -20,6 +20,9 @@ export function outboxDir(): string {
 export function smtpConfig() {
   const host = process.env.SMTP_HOST?.trim();
   if (!host) return null;
+  const tlsServername = process.env.SMTP_TLS_SERVERNAME?.trim() || undefined;
+  // Hyvor cert is often for mx.<instance> while clients connect by VPS IP.
+  const rejectUnauthorized = process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== "false";
   return {
     host,
     port: Number(process.env.SMTP_PORT ?? 587),
@@ -32,6 +35,10 @@ export function smtpConfig() {
             pass: process.env.SMTP_PASS.replace(/\s+/g, ""),
           }
         : undefined,
+    tls: {
+      servername: tlsServername,
+      rejectUnauthorized,
+    },
   };
 }
 

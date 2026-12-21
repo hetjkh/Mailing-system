@@ -8,3 +8,6 @@ data/
 dashboard/.next/
 dashboard/node_modules/
 dashboard/out/
+
+# Google OAuth credentials
+client_secret*.json

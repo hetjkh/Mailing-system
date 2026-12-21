@@ -26,6 +26,7 @@ import { requestDoubleOptIn } from "./consent.js";
 import { isValidEmail } from "./email.js";
 import { isValidWebhookUrl } from "./webhook.js";
 import { stubRequest } from "./auth.js";
+import { upsertTemplate } from "./tenants.js";
 
 export function loginPanel(db: GatewayDb, username: string, password: string) {
   const tenant = getTenantByUsername(db, username);
@@ -124,6 +125,27 @@ export function panelTemplates(db: GatewayDb, tenantId: string) {
     html: row.html,
     text: row.text,
   }));
+}
+
+export function panelSaveTemplate(
+  db: GatewayDb,
+  tenantId: string,
+  input: { templateId?: string; html?: string; text?: string; groupId?: string | null },
+): { ok: true; templateId: string } | { ok: false; error: string } {
+  const templateId = String(input.templateId ?? "").trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(templateId)) {
+    return { ok: false, error: "template name can use letters, numbers, underscores, and hyphens" };
+  }
+  const html = String(input.html ?? "");
+  const text = String(input.text ?? "");
+  if (!html.trim() && !text.trim()) return { ok: false, error: "template content is required" };
+  upsertTemplate(db, tenantId, templateId, html, text, input.groupId ? String(input.groupId) : null);
+  return { ok: true, templateId };
+}
+
+export function panelDeleteTemplate(db: GatewayDb, tenantId: string, templateId: string) {
+  const result = db.prepare("DELETE FROM templates WHERE tenant_id = ? AND template_id = ?").run(tenantId, templateId);
+  return Number(result.changes) > 0;
 }
 
 export async function panelCreateBatch(

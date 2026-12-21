@@ -251,7 +251,11 @@ function rowToPayload(row: BatchRow, defaultFrom: string, defaultReply: string, 
       template: templateId
         ? {
             templateId,
-            templateValues: row.name ? { name: row.name } : parseJsonMap(row.templateValues),
+            templateValues: {
+              ...parseJsonMap(row.templateValues),
+              ...(row.name ? { name: row.name } : {}),
+              email: row.toEmail || row.recipient || "",
+            },
           }
         : undefined,
       attachments: attachments.length ? attachments : undefined,
