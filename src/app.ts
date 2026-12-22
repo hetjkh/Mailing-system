@@ -34,6 +34,38 @@ import {
 } from "./panel.js";
 import { ftpPort, httpsPort, sftpPort, smtpIngressPort } from "./config.js";
 import { isValidEmail } from "./email.js";
+import {
+  addContact,
+  addSuppression,
+  addTagToContacts,
+  createContactList,
+  deleteContact,
+  deleteContactList,
+  deleteRecipientFile,
+  deleteSegment,
+  importSuppression,
+  listContactLists,
+  listContacts,
+  listRecipientFiles,
+  listSuppression,
+  removeSuppression,
+  renameContactList,
+  saveRecipientFile,
+  saveSegment,
+  updateContact,
+} from "./contacts.js";
+import {
+  campaignContent,
+  campaignProgress,
+  controlBatch,
+  deleteDraft,
+  failedRecipients,
+  listDrafts,
+  resendFailedBatch,
+  saveDraft,
+  unopenedRecipients,
+  type CampaignOptions,
+} from "./campaigns.js";
 import { getTenantById } from "./db.js";
 import { asString } from "./errors.js";
 
@@ -205,14 +237,37 @@ export function buildApp(db: GatewayDb, options: { https?: { key: Buffer; cert: 
   app.post("/panel/batches", async (request, reply) => {
     const tenantId = requirePanel(db, request, reply);
     if (!tenantId) return;
-    const body = (request.body ?? {}) as { filename?: string; content?: string; format?: "csv" | "jsonl" };
+    const body = (request.body ?? {}) as {
+      filename?: string;
+      content?: string;
+      format?: "csv" | "jsonl";
+      name?: string;
+      scheduledAt?: string | null;
+      kind?: "campaign" | "ab" | "followup" | "resend";
+      parentBatchId?: string | null;
+      background?: boolean;
+      ab?: CampaignOptions["ab"];
+    };
     if (!body.content) return reply.code(400).send({ error: "content is required" });
     try {
-      return await panelCreateBatch(db, tenantId, {
-        filename: body.filename,
-        format: body.format,
-        content: body.content,
-      });
+      const created = await panelCreateBatch(
+        db,
+        tenantId,
+        {
+          filename: body.filename,
+          format: body.format,
+          content: body.content,
+        },
+        {
+          name: body.name,
+          scheduledAt: body.scheduledAt,
+          kind: body.kind,
+          parentBatchId: body.parentBatchId,
+          background: body.background,
+          ab: body.ab,
+        },
+      );
+      return created;
     } catch (error) {
       return reply.code(400).send({ error: error instanceof Error ? error.message : "batch failed" });
     }
@@ -222,6 +277,76 @@ export function buildApp(db: GatewayDb, options: { https?: { key: Buffer; cert: 
     const tenantId = requirePanel(db, request, reply);
     if (!tenantId) return;
     return { batches: panelListBatches(db, tenantId) };
+  });
+
+  app.get("/panel/campaigns", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return { campaigns: campaignProgress(db, tenantId) };
+  });
+
+  app.post("/panel/campaigns/:batchId/:action", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const { batchId, action } = request.params as { batchId: string; action: string };
+    if (action === "resend-failed") {
+      const result = resendFailedBatch(db, tenantId, batchId);
+      if (!result.ok) return reply.code(400).send({ error: result.error });
+      return { ...result, campaigns: campaignProgress(db, tenantId) };
+    }
+    if (action !== "pause" && action !== "resume" && action !== "cancel") {
+      return reply.code(400).send({ error: "unknown action" });
+    }
+    const result = controlBatch(db, tenantId, batchId, action);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return { ...result, campaigns: campaignProgress(db, tenantId) };
+  });
+
+  app.get("/panel/campaigns/:batchId/failed", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const recipients = failedRecipients(db, tenantId, (request.params as { batchId: string }).batchId);
+    if (!recipients) return reply.code(404).send({ error: "campaign not found" });
+    return { recipients };
+  });
+
+  app.get("/panel/campaigns/:batchId/unopened", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const recipients = unopenedRecipients(db, tenantId, (request.params as { batchId: string }).batchId);
+    if (!recipients) return reply.code(404).send({ error: "campaign not found" });
+    return { recipients };
+  });
+
+  app.get("/panel/campaigns/:batchId/content", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const result = campaignContent(db, tenantId, (request.params as { batchId: string }).batchId);
+    if (!result) return reply.code(404).send({ error: "campaign not found" });
+    return result;
+  });
+
+  app.get("/panel/drafts", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return { drafts: listDrafts(db, tenantId) };
+  });
+
+  app.post("/panel/drafts", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const result = saveDraft(db, tenantId, (request.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return { ...result, drafts: listDrafts(db, tenantId) };
+  });
+
+  app.delete("/panel/drafts/:draftId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    if (!deleteDraft(db, tenantId, (request.params as { draftId: string }).draftId)) {
+      return reply.code(404).send({ error: "draft not found" });
+    }
+    return { ok: true, drafts: listDrafts(db, tenantId) };
   });
 
   app.put("/panel/webhook", async (request, reply) => {
@@ -246,6 +371,156 @@ export function buildApp(db: GatewayDb, options: { https?: { key: Buffer; cert: 
     const result = panelConsent(db, tenantId, String(body.email ?? ""), body.mode === "double" ? "double" : "single");
     if (!result.ok) return reply.code(400).send({ error: result.error });
     return result;
+  });
+
+  app.get("/panel/contact-lists", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return { lists: listContactLists(db, tenantId) };
+  });
+
+  app.post("/panel/contact-lists", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const result = createContactList(db, tenantId, (request.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return result;
+  });
+
+  app.get("/panel/contact-lists/:listId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const detail = listContacts(db, tenantId, (request.params as { listId: string }).listId);
+    if (!detail) return reply.code(404).send({ error: "list not found" });
+    return detail;
+  });
+
+  app.put("/panel/contact-lists/:listId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = (request.body ?? {}) as { name?: unknown };
+    if (!renameContactList(db, tenantId, (request.params as { listId: string }).listId, body.name)) {
+      return reply.code(400).send({ error: "Could not rename the list" });
+    }
+    return { ok: true };
+  });
+
+  app.delete("/panel/contact-lists/:listId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    if (!deleteContactList(db, tenantId, (request.params as { listId: string }).listId)) {
+      return reply.code(404).send({ error: "list not found" });
+    }
+    return { ok: true };
+  });
+
+  app.post("/panel/contact-lists/:listId/contacts", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const result = addContact(db, tenantId, (request.params as { listId: string }).listId, (request.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return result;
+  });
+
+  app.put("/panel/contacts/:contactId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const result = updateContact(db, tenantId, (request.params as { contactId: string }).contactId, (request.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return result;
+  });
+
+  app.delete("/panel/contacts/:contactId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    if (!deleteContact(db, tenantId, (request.params as { contactId: string }).contactId)) {
+      return reply.code(404).send({ error: "contact not found" });
+    }
+    return { ok: true };
+  });
+
+  app.post("/panel/contacts/tags", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = (request.body ?? {}) as { contactIds?: unknown; tag?: unknown; remove?: unknown };
+    const result = addTagToContacts(db, tenantId, body.contactIds, body.tag, body.remove === true);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return result;
+  });
+
+  app.post("/panel/segments", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const result = saveSegment(db, tenantId, (request.body ?? {}) as Record<string, unknown>);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return result;
+  });
+
+  app.delete("/panel/segments/:segmentId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    if (!deleteSegment(db, tenantId, (request.params as { segmentId: string }).segmentId)) {
+      return reply.code(404).send({ error: "segment not found" });
+    }
+    return { ok: true };
+  });
+
+  app.get("/panel/suppression", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return { suppression: listSuppression(db, tenantId) };
+  });
+
+  app.post("/panel/suppression", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = (request.body ?? {}) as { email?: unknown; reason?: unknown };
+    const result = addSuppression(db, tenantId, body.email, body.reason);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return { ...result, suppression: listSuppression(db, tenantId) };
+  });
+
+  app.post("/panel/suppression/import", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = (request.body ?? {}) as { rows?: unknown; reason?: unknown };
+    const result = importSuppression(db, tenantId, body.rows, body.reason);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return { ...result, suppression: listSuppression(db, tenantId) };
+  });
+
+  app.delete("/panel/suppression/:email", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    if (!removeSuppression(db, tenantId, decodeURIComponent((request.params as { email: string }).email))) {
+      return reply.code(404).send({ error: "address not found" });
+    }
+    return { ok: true, suppression: listSuppression(db, tenantId) };
+  });
+
+  app.get("/panel/recipient-files", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const query = request.query as { data?: string };
+    return { files: listRecipientFiles(db, tenantId, query.data === "1") };
+  });
+
+  app.post("/panel/recipient-files", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = (request.body ?? {}) as { name?: unknown; attachmentData?: unknown };
+    const result = saveRecipientFile(db, tenantId, body.name, body.attachmentData);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return { ...result, files: listRecipientFiles(db, tenantId) };
+  });
+
+  app.delete("/panel/recipient-files/:fileId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    if (!deleteRecipientFile(db, tenantId, (request.params as { fileId: string }).fileId)) {
+      return reply.code(404).send({ error: "file not found" });
+    }
+    return { ok: true, files: listRecipientFiles(db, tenantId) };
   });
 
   app.post("/panel/send", async (request, reply) => {

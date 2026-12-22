@@ -1,8 +1,40 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  AlignCenter,
+  AlignLeft,
+  Check,
+  Copy,
+  Eye,
+  ImagePlus,
+  LayoutTemplate,
+  MousePointerClick,
+  Palette,
+  Pencil,
+  Plus,
+  Save,
+  Send,
+  Trash2,
+  Type,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { gateway } from "@/lib/api";
+import { columnsAsVariables, defaultVariables, listColumns } from "@/lib/personalization";
+import type { RecipientRow } from "@/lib/recipient-list";
+
+type VariableField = "subject" | "heading" | "greeting" | "body" | "footer" | "badgeText" | "buttonLabel";
+
+const VARIABLE_FIELD_LABELS: Record<VariableField, string> = {
+  subject: "Email subject",
+  heading: "Heading",
+  greeting: "Greeting",
+  body: "Message",
+  footer: "Footer note",
+  badgeText: "Badge text",
+  buttonLabel: "Button text",
+};
 
 export type SavedTemplate = {
   templateId: string;
@@ -19,6 +51,11 @@ export type MailDesign = {
   subject: string;
   brand: string;
   logoUrl: string;
+  logoImage: string;
+  mainImage: string;
+  mainImageWidth: number;
+  extraImage: string;
+  extraImageWidth: number;
   heading: string;
   highlight: string;
   highlightUrl: string;
@@ -37,15 +74,25 @@ export type MailDesign = {
   textColor: string;
   align: "left" | "center";
   includeFooter: "yes" | "no";
+  fontFamily: string;
+  headingSize: number;
 };
 
 const META = "<!--mail-design:";
 
 export const LAYOUTS: { id: LayoutId; label: string; hint: string }[] = [
-  { id: "welcome", label: "Welcome", hint: "Illustration, heading, and a linked name" },
-  { id: "account", label: "Account notice", hint: "Logo, title, and an account badge" },
-  { id: "update", label: "Service update", hint: "Logo and formatted paragraphs with links" },
-  { id: "newsletter", label: "Newsletter", hint: "Header band, message, and a button" },
+  { id: "welcome", label: "Welcome", hint: "Big image, heading, and link" },
+  { id: "account", label: "Account notice", hint: "Logo, title, and account badge" },
+  { id: "update", label: "Service update", hint: "Logo and paragraphs with links" },
+  { id: "newsletter", label: "Newsletter", hint: "Header, message, and button" },
+];
+
+const FONTS = [
+  { label: "Arial", value: "Arial,Helvetica,sans-serif" },
+  { label: "Verdana", value: "Verdana,Geneva,sans-serif" },
+  { label: "Trebuchet", value: "'Trebuchet MS',Helvetica,sans-serif" },
+  { label: "Georgia", value: "Georgia,'Times New Roman',serif" },
+  { label: "Times", value: "'Times New Roman',Times,serif" },
 ];
 
 export function presetDesign(layout: LayoutId): MailDesign {
@@ -55,6 +102,11 @@ export function presetDesign(layout: LayoutId): MailDesign {
     subject: "",
     brand: "Your brand",
     logoUrl: "",
+    logoImage: "",
+    mainImage: "",
+    mainImageWidth: 320,
+    extraImage: "",
+    extraImageWidth: 420,
     heading: "",
     highlight: "",
     highlightUrl: "https://example.com",
@@ -73,6 +125,8 @@ export function presetDesign(layout: LayoutId): MailDesign {
     textColor: "#202124",
     align: "center",
     includeFooter: "no",
+    fontFamily: "Arial,Helvetica,sans-serif",
+    headingSize: 26,
   };
 
   if (layout === "welcome") {
@@ -103,6 +157,7 @@ export function presetDesign(layout: LayoutId): MailDesign {
       showIllustration: true,
       accent: "#4285f4",
       align: "center",
+      headingSize: 24,
     };
   }
   if (layout === "update") {
@@ -117,6 +172,7 @@ export function presetDesign(layout: LayoutId): MailDesign {
       showIllustration: false,
       accent: "#1a73e8",
       align: "left",
+      headingSize: 24,
     };
   }
   return {
@@ -130,6 +186,7 @@ export function presetDesign(layout: LayoutId): MailDesign {
     showIllustration: false,
     accent: "#121212",
     align: "left",
+    headingSize: 24,
   };
 }
 
@@ -148,6 +205,10 @@ function safeUrl(value: string) {
   return "#";
 }
 
+export function isValidLink(value: string) {
+  return !value.trim() || /^(https?:\/\/|mailto:)/i.test(value.trim());
+}
+
 function safeColor(value: string, fallback: string) {
   return /^#[0-9a-f]{3,8}$/i.test(value.trim()) ? value.trim() : fallback;
 }
@@ -162,27 +223,46 @@ function inline(value: string, accent: string) {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }
 
-function paragraphs(value: string, accent: string, color: string, align: string) {
-  return value
-    .split(/\n\s*\n/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map(
-      (part) =>
-        `<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:${color};text-align:${align};">${inline(part, accent).replaceAll("\n", "<br>")}</p>`,
-    )
-    .join("");
+function editAttr(field: string, editable: boolean) {
+  return editable ? ` data-edit="${field}"` : "";
 }
 
-function illustration(design: MailDesign, accent: string) {
-  if (!design.showIllustration) return "";
-  if (design.logoUrl.trim() && design.layout === "welcome") {
-    return `<img src="${safeUrl(design.logoUrl)}" alt="" width="320" style="display:block;margin:0 auto 24px;max-width:100%;height:auto;border:0;">`;
+function paragraphs(value: string, accent: string, color: string, align: string, font: string, editable: boolean) {
+  const parts = value
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) {
+    return editable
+      ? `<p${editAttr("body", true)} style="margin:0 0 16px;font-family:${font};font-size:14px;line-height:1.6;color:#9aa0a6;text-align:${align};">Click to write your message</p>`
+      : "";
+  }
+  return `<div${editAttr("body", editable)}>${parts
+    .map(
+      (part) =>
+        `<p style="margin:0 0 16px;font-family:${font};font-size:14px;line-height:1.6;color:${color};text-align:${align};">${inline(part, accent).replaceAll("\n", "<br>")}</p>`,
+    )
+    .join("")}</div>`;
+}
+
+function imageTag(cid: string, dataUrl: string, width: number, preview: boolean, field: string, editable: boolean, margin = "0 auto 24px") {
+  const src = preview ? dataUrl : `cid:${cid}`;
+  return `<img src="${src}" alt="" width="${width}"${editable ? ` data-image="${field}"` : ""} style="display:block;margin:${margin};max-width:100%;height:auto;border:0;border-radius:8px;${editable ? "cursor:pointer;" : ""}">`;
+}
+
+function illustration(design: MailDesign, accent: string, preview: boolean, editable: boolean) {
+  if (design.mainImage) {
+    return imageTag("design-main", design.mainImage, design.mainImageWidth || 320, preview, "mainImage", editable, design.layout === "account" ? "18px auto 8px" : "8px auto 28px");
+  }
+  if (!design.showIllustration) {
+    return editable
+      ? `<div data-image="mainImage" style="margin:8px auto 24px;padding:18px;border:1px dashed #c9ccd1;border-radius:12px;text-align:center;font-family:Arial,sans-serif;font-size:13px;color:#80868b;cursor:pointer;">+ Click to add an image</div>`
+      : "";
   }
   if (design.layout === "welcome") {
-    return `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:8px auto 28px;"><tr>
+    return `<table role="presentation" cellpadding="0" cellspacing="0" align="center"${editable ? ' data-image="mainImage" style="margin:8px auto 28px;cursor:pointer;"' : ' style="margin:8px auto 28px;"'}><tr>
       <td style="width:260px;height:170px;border-radius:90px;background:${accent};background-image:linear-gradient(120deg,${accent},#ffb35c);text-align:center;vertical-align:middle;">
-        <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="background:#ffffff;border-radius:10px;border-top:18px solid #ffffff;box-shadow:0 10px 24px rgba(0,0,0,.12);">
+        <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="background:#ffffff;border-radius:10px;border-top:18px solid #ffffff;">
           <tr><td style="padding:16px 22px 20px;">
             <div style="height:8px;width:150px;border-radius:4px;background:#f4c7a8;margin:0 0 10px;"></div>
             <div style="height:8px;width:130px;border-radius:4px;background:#f4c7a8;margin:0 0 10px;"></div>
@@ -193,7 +273,7 @@ function illustration(design: MailDesign, accent: string) {
       </td></tr></table>`;
   }
   if (design.layout === "account") {
-    return `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:18px auto 8px;"><tr>
+    return `<table role="presentation" cellpadding="0" cellspacing="0" align="center"${editable ? ' data-image="mainImage" style="margin:18px auto 8px;cursor:pointer;"' : ' style="margin:18px auto 8px;"'}><tr>
       <td style="width:120px;height:150px;border:2px solid #d7dbe0;border-radius:18px;text-align:center;vertical-align:middle;background:#ffffff;">
         <div style="width:54px;height:54px;border-radius:27px;background:#e8f0fe;margin:0 auto 10px;line-height:54px;font-size:24px;color:#5f6368;">&#9679;</div>
         <div style="width:34px;height:34px;border-radius:17px;background:${accent};margin:0 auto;color:#ffffff;line-height:34px;font-family:Arial,sans-serif;font-weight:bold;">${escapeHtml(design.brand.trim().slice(0, 1).toUpperCase() || "A")}</div>
@@ -202,55 +282,78 @@ function illustration(design: MailDesign, accent: string) {
   return "";
 }
 
-function logo(design: MailDesign, accent: string) {
+function logo(design: MailDesign, accent: string, font: string, preview: boolean, editable: boolean) {
   if (design.layout === "welcome") return "";
-  if (design.logoUrl.trim()) {
-    return `<img src="${safeUrl(design.logoUrl)}" alt="${escapeHtml(design.brand)}" height="36" style="display:block;margin:${design.align === "center" ? "0 auto" : "0"} 0 22px;height:36px;width:auto;border:0;">`;
+  const margin = design.align === "center" ? "0 auto 22px" : "0 0 22px";
+  if (design.logoImage) {
+    return `<img src="${preview ? design.logoImage : "cid:design-logo"}" alt="${escapeHtml(design.brand)}" height="40"${editable ? ' data-image="logoImage"' : ""} style="display:block;margin:${margin};height:40px;width:auto;border:0;${editable ? "cursor:pointer;" : ""}">`;
   }
-  const initial = design.layout === "account";
-  if (initial) {
-    return `<div style="width:48px;height:48px;border-radius:24px;margin:${design.align === "center" ? "0 auto" : "0"} 22px;background:#ffffff;border:1px solid #e3e6ea;text-align:center;line-height:48px;font-family:Arial,sans-serif;font-size:26px;font-weight:700;color:${accent};">${escapeHtml(design.brand.trim().slice(0, 1).toUpperCase() || "A")}</div>`;
+  if (design.logoUrl.trim() && /^https?:\/\//i.test(design.logoUrl.trim())) {
+    return `<img src="${safeUrl(design.logoUrl)}" alt="${escapeHtml(design.brand)}" height="40" style="display:block;margin:${margin};height:40px;width:auto;border:0;">`;
   }
-  return `<p style="margin:0 0 22px;font-family:Arial,Helvetica,sans-serif;font-size:24px;font-weight:700;color:${design.textColor};text-align:${design.align};"><span style="display:inline-block;width:30px;height:22px;border-radius:6px;background:${accent};vertical-align:middle;margin-right:8px;"></span>${escapeHtml(design.brand)}</p>`;
+  if (design.layout === "account") {
+    return `<div${editable ? ' data-image="logoImage"' : ""} style="width:48px;height:48px;border-radius:24px;margin:${margin};background:#ffffff;border:1px solid #e3e6ea;text-align:center;line-height:48px;font-family:${font};font-size:26px;font-weight:700;color:${accent};${editable ? "cursor:pointer;" : ""}">${escapeHtml(design.brand.trim().slice(0, 1).toUpperCase() || "A")}</div>`;
+  }
+  return `<p${editAttr("brand", editable)} style="margin:0 0 22px;font-family:${font};font-size:24px;font-weight:700;color:${safeColor(design.textColor, "#202124")};text-align:${design.align};"><span style="display:inline-block;width:30px;height:22px;border-radius:6px;background:${accent};vertical-align:middle;margin-right:8px;"></span>${escapeHtml(design.brand)}</p>`;
 }
 
-export function renderDesign(design: MailDesign): { html: string; text: string } {
+export function renderDesign(design: MailDesign, options: { preview?: boolean; editable?: boolean } = {}): { html: string; text: string } {
+  const preview = Boolean(options.preview);
+  const editable = Boolean(options.editable);
   const accent = safeColor(design.accent, "#1a73e8");
   const background = safeColor(design.background, "#ffffff");
   const card = safeColor(design.card, "#ffffff");
   const color = safeColor(design.textColor, "#202124");
   const align = design.align === "left" ? "left" : "center";
-  const font = "font-family:Arial,Helvetica,sans-serif;";
+  const font = FONTS.some((item) => item.value === design.fontFamily) ? design.fontFamily : "Arial,Helvetica,sans-serif";
+  const headingSize = Math.min(48, Math.max(16, Number(design.headingSize) || 26));
 
-  const heading = design.heading.trim()
-    ? `<h1 style="margin:0 0 6px;${font}font-size:${design.layout === "welcome" ? 26 : 24}px;line-height:1.3;font-weight:700;color:${color};text-align:${align};">${inline(design.heading, accent)}</h1>`
-    : "";
+  const heading =
+    design.heading.trim() || editable
+      ? `<h1${editAttr("heading", editable)} style="margin:0 0 6px;font-family:${font};font-size:${headingSize}px;line-height:1.3;font-weight:700;color:${design.heading.trim() ? color : "#9aa0a6"};text-align:${align};">${design.heading.trim() ? inline(design.heading, accent) : "Click to add a heading"}</h1>`
+      : "";
   const highlight = design.highlight.trim()
-    ? `<p style="margin:0 0 18px;${font}font-size:${design.layout === "welcome" ? 26 : 18}px;line-height:1.3;font-weight:700;text-align:${align};"><a href="${safeUrl(design.highlightUrl)}" style="color:${accent};text-decoration:underline;">${escapeHtml(design.highlight)}</a></p>`
+    ? `<p style="margin:0 0 18px;font-family:${font};font-size:${headingSize}px;line-height:1.3;font-weight:700;text-align:${align};"><a href="${safeUrl(design.highlightUrl)}"${editAttr("highlight", editable)} style="color:${accent};text-decoration:underline;">${escapeHtml(design.highlight)}</a></p>`
     : "";
   const greeting = design.greeting.trim()
-    ? `<p style="margin:0 0 14px;${font}font-size:15px;color:${color};text-align:${align};">${inline(design.greeting, accent)}</p>`
+    ? `<p${editAttr("greeting", editable)} style="margin:0 0 14px;font-family:${font};font-size:15px;color:${color};text-align:${align};">${inline(design.greeting, accent)}</p>`
     : "";
   const badge = design.showBadge
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:0 0 18px;"><tr><td style="border:1px solid #dadce0;border-radius:18px;padding:6px 14px;${font}font-size:13px;color:${color};"><span style="display:inline-block;width:18px;height:18px;border-radius:9px;background:#7b3fc4;color:#ffffff;text-align:center;line-height:18px;font-size:11px;margin-right:8px;vertical-align:middle;">${escapeHtml((design.badgeText.replace(/\{\{.*?\}\}/g, "") || "a").trim().slice(0, 1).toUpperCase() || "A")}</span>${escapeHtml(design.badgeText)}</td></tr></table><div style="border-top:1px solid #e8eaed;margin:4px 0 22px;"></div>`
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:0 0 18px;"><tr><td style="border:1px solid #dadce0;border-radius:18px;padding:6px 14px;font-family:${font};font-size:13px;color:${color};"><span style="display:inline-block;width:18px;height:18px;border-radius:9px;background:#7b3fc4;color:#ffffff;text-align:center;line-height:18px;font-size:11px;margin-right:8px;vertical-align:middle;">${escapeHtml((design.badgeText.replace(/\{\{.*?\}\}/g, "") || "a").trim().slice(0, 1).toUpperCase() || "A")}</span><span${editAttr("badgeText", editable)}>${escapeHtml(design.badgeText)}</span></td></tr></table><div style="border-top:1px solid #e8eaed;margin:4px 0 22px;"></div>`
     : "";
   const button =
     design.showButton && design.buttonLabel.trim()
-      ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:10px 0 18px;"><tr><td style="border-radius:8px;background:${accent};"><a href="${safeUrl(design.buttonUrl)}" style="display:inline-block;padding:12px 24px;${font}font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(design.buttonLabel)}</a></td></tr></table>`
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:10px 0 18px;"><tr><td style="border-radius:8px;background:${accent};"><a href="${safeUrl(design.buttonUrl)}"${editAttr("buttonLabel", editable)} style="display:inline-block;padding:12px 24px;font-family:${font};font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(design.buttonLabel)}</a></td></tr></table>`
       : "";
-  const footer = design.footer.trim()
-    ? `<p style="margin:24px 0 0;${font}font-size:12px;line-height:1.5;color:#6b7280;text-align:${align};">${inline(design.footer, accent)}</p>`
-    : "";
+  const extra = design.extraImage
+    ? imageTag("design-extra", design.extraImage, design.extraImageWidth || 420, preview, "extraImage", editable, "18px auto")
+    : editable
+      ? `<div data-image="extraImage" style="margin:18px auto 0;padding:14px;border:1px dashed #c9ccd1;border-radius:12px;text-align:center;font-family:Arial,sans-serif;font-size:13px;color:#80868b;cursor:pointer;">+ Click to add an image below the message</div>`
+      : "";
+  const footer =
+    design.footer.trim() || editable
+      ? `<p${editAttr("footer", editable)} style="margin:24px 0 0;font-family:${font};font-size:12px;line-height:1.5;color:${design.footer.trim() ? "#6b7280" : "#bdc1c6"};text-align:${align};">${design.footer.trim() ? inline(design.footer, accent) : "Click to add a footer note"}</p>`
+      : "";
 
-  const top = design.layout === "welcome" ? illustration(design, accent) : logo(design, accent);
-  const bottom = design.layout === "welcome" ? "" : illustration(design, accent);
+  const top = design.layout === "welcome" ? illustration(design, accent, preview, editable) : logo(design, accent, font, preview, editable);
+  const bottom = design.layout === "welcome" ? "" : illustration(design, accent, preview, editable);
   const band =
     design.layout === "newsletter"
       ? `<div style="height:6px;background:${accent};border-radius:8px 8px 0 0;font-size:0;line-height:0;">&nbsp;</div>`
       : "";
 
+  const editStyle = editable
+    ? `<style>
+[data-edit]{outline:1px dashed transparent;outline-offset:4px;border-radius:4px;cursor:text;transition:outline-color .15s}
+[data-edit]:hover{outline-color:#9aa0a6}
+[data-edit]:focus{outline:2px solid ${accent};background:rgba(0,0,0,.02)}
+[data-image]:hover{outline:2px dashed ${accent};outline-offset:4px}
+a[data-edit]{cursor:text}
+</style>`
+    : "";
+
   const content = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(design.subject)}</title></head>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(design.subject)}</title>${editStyle}</head>
 <body style="margin:0;padding:0;background:${background};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${background};"><tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:${card};border-radius:8px;">
@@ -261,16 +364,19 @@ ${heading}
 ${highlight}
 ${badge}
 ${greeting}
-${paragraphs(design.body, accent, color, design.layout === "update" ? "left" : align)}
+${paragraphs(design.body, accent, color, design.layout === "update" ? "left" : align, font, editable)}
 ${button}
+${extra}
 ${bottom}
 ${footer}
 </td></tr></table>
 </td></tr></table>
 </body></html>`;
 
-  const html = `${META}${encodeURIComponent(JSON.stringify(design))}-->\n${content}`;
+  const stored = { ...design };
+  const html = preview ? content : `${META}${encodeURIComponent(JSON.stringify(stored))}-->\n${content}`;
   const plain = [
+    design.layout === "welcome" ? "" : design.brand,
     design.heading,
     design.highlight,
     design.showBadge ? design.badgeText : "",
@@ -305,23 +411,197 @@ export function templateLabel(template: SavedTemplate) {
   return readDesign(template)?.name || template.templateId;
 }
 
-function templateKey(name: string) {
-  const slug = name
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 48);
-  return slug || `design_${Date.now()}`;
+export function previewHtml(html: string, text = "") {
+  if (!html) return `<pre style="font-family:Arial;padding:16px;white-space:pre-wrap">${escapeHtml(text)}</pre>`;
+  const design = readDesign({ templateId: "", groupId: null, html, text });
+  if (!design) return html;
+  return renderDesign(design, { preview: true }).html;
 }
 
-function Label({ label, children }: { label: string; children: React.ReactNode }) {
+function templateKey(name: string, existing: string[]) {
+  const base =
+    name
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 44) || `design_${Date.now()}`;
+  let key = base;
+  let n = 2;
+  while (existing.includes(key)) {
+    key = `${base}_${n}`;
+    n += 1;
+  }
+  return key;
+}
+
+function nodeToMarkup(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (!(node instanceof HTMLElement)) return "";
+  const inner = Array.from(node.childNodes).map(nodeToMarkup).join("");
+  const tag = node.tagName.toLowerCase();
+  if (tag === "br") return "\n";
+  if (tag === "a") {
+    const href = node.getAttribute("href") ?? "";
+    return href && href !== "#" ? `[${inner}](${href})` : inner;
+  }
+  if (tag === "strong" || tag === "b") return `**${inner}**`;
+  if (tag === "p" || tag === "div") return `${inner}\n\n`;
+  return inner;
+}
+
+function editableText(element: HTMLElement, field: string) {
+  if (field === "body" || field === "heading" || field === "greeting" || field === "footer") {
+    return Array.from(element.childNodes)
+      .map(nodeToMarkup)
+      .join("")
+      .replace(/\u00a0/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+  return (element.textContent ?? "").replace(/\u00a0/g, " ").trim();
+}
+
+async function prepareImage(file: File, maxWidth: number): Promise<string> {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) throw new Error("Choose a PNG, JPG, GIF, or WebP image.");
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read the image."));
+    reader.readAsDataURL(file);
+  });
+  if (file.type === "image/gif") {
+    if (file.size > 900_000) throw new Error("GIF images must be smaller than 900 KB.");
+    return dataUrl;
+  }
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Could not open the image."));
+    img.src = dataUrl;
+  });
+  const scale = Math.min(1, maxWidth / image.width);
+  if (scale === 1 && file.size < 350_000 && file.type !== "image/webp") return dataUrl;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) return dataUrl;
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const png = file.type === "image/png" && file.size < 700_000;
+  return png ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.86);
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="grid min-w-0 gap-1.5 text-sm">
-      <span className="cb-muted text-[12.5px] font-semibold">{label}</span>
+      <span className="text-[12.5px] font-semibold">{label}</span>
       {children}
+      {hint && <span className="cb-faint text-xs">{hint}</span>}
     </label>
   );
 }
+
+function Section({
+  icon,
+  title,
+  hint,
+  open,
+  onToggle,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)]">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--cb-well)]">{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{title}</span>
+          <span className="cb-muted block truncate text-xs">{hint}</span>
+        </span>
+        <span className={`cb-muted text-lg transition ${open ? "rotate-45" : ""}`}>+</span>
+      </button>
+      {open && <div className="grid gap-3 border-t border-[var(--cb-line)] p-4">{children}</div>}
+    </section>
+  );
+}
+
+function ImageUpload({
+  label,
+  hint,
+  value,
+  width,
+  onChange,
+  onWidth,
+}: {
+  label: string;
+  hint: string;
+  value: string;
+  width?: number;
+  onChange: (dataUrl: string) => void;
+  onWidth?: (width: number) => void;
+}) {
+  const [error, setError] = useState("");
+  const ref = useRef<HTMLInputElement>(null);
+  async function pick(file?: File) {
+    if (!file) return;
+    setError("");
+    try {
+      onChange(await prepareImage(file, 1200));
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not use this image.");
+    }
+  }
+  return (
+    <div className="grid gap-2 rounded-xl border border-dashed border-[var(--cb-line-2)] p-3">
+      <div className="flex items-center gap-3">
+        <span className="grid h-14 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--cb-well)]">
+          {value ? <img src={value} alt="" className="h-full w-full object-contain" /> : <ImagePlus size={20} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">{label}</p>
+          <p className="cb-muted text-xs">{hint}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="cb-btn cursor-pointer">
+          <ImagePlus size={15} />
+          {value ? "Replace image" : "Upload image"}
+          <input
+            ref={ref}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            className="sr-only"
+            onChange={(e) => {
+              void pick(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+        {value && (
+          <button type="button" className="cb-btn cb-btn-ghost" onClick={() => onChange("")}>
+            <X size={14} /> Remove
+          </button>
+        )}
+        {value && onWidth && width !== undefined && (
+          <label className="ml-auto flex items-center gap-2 text-xs">
+            <span className="cb-muted">Width</span>
+            <input type="range" min={80} max={560} step={10} value={width} onChange={(e) => onWidth(Number(e.target.value))} />
+            <span className="w-12 text-right font-semibold">{width}px</span>
+          </label>
+        )}
+      </div>
+      {error && <p className="text-xs text-[var(--cb-down)]">{error}</p>}
+    </div>
+  );
+}
+
+type SectionId = "content" | "images" | "button" | "style";
 
 export function MailDesigner({
   token,
@@ -329,288 +609,791 @@ export function MailDesigner({
   onSaved,
   onUse,
   notify,
+  listRows = [],
 }: {
   token: string;
   templates: SavedTemplate[];
   onSaved: () => Promise<void>;
   onUse: (template: SavedTemplate) => void;
   notify: (message: string) => void;
+  listRows?: RecipientRow[];
 }) {
+  const [view, setView] = useState<"library" | "edit">("library");
   const [design, setDesign] = useState<MailDesign>(() => presetDesign("welcome"));
   const [editingId, setEditingId] = useState("");
   const [saving, setSaving] = useState(false);
-  const [showHtml, setShowHtml] = useState(false);
-  const rendered = useMemo(() => renderDesign(design), [design]);
+  const [openSection, setOpenSection] = useState<SectionId | null>("content");
+  const [dirty, setDirty] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState("");
+  const [legacyHtml, setLegacyHtml] = useState<string | null>(null);
+  const [legacyTemplate, setLegacyTemplate] = useState(false);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const mainImageInput = useRef<HTMLInputElement>(null);
+  const logoImageInput = useRef<HTMLInputElement>(null);
+  const extraImageInput = useRef<HTMLInputElement>(null);
+  const fromPreview = useRef(false);
+  const [frameVersion, setFrameVersion] = useState(0);
+  const [variableField, setVariableField] = useState<VariableField>("body");
+  const [customVariable, setCustomVariable] = useState("");
+  const variableCursor = useRef<{ field: VariableField; start: number; end: number } | null>(null);
+  const templateColumns = listColumns(listRows);
+  const templateVariables = templateColumns.length ? columnsAsVariables(templateColumns) : defaultVariables();
 
-  function set<K extends keyof MailDesign>(key: K, value: MailDesign[K]) {
-    setDesign((current) => ({ ...current, [key]: value }));
+  function rememberCursor(field: VariableField, element: HTMLInputElement | HTMLTextAreaElement) {
+    setVariableField(field);
+    variableCursor.current = {
+      field,
+      start: element.selectionStart ?? element.value.length,
+      end: element.selectionEnd ?? element.value.length,
+    };
   }
 
-  function chooseLayout(layout: LayoutId) {
+  function insertTemplateVariable(raw: string) {
+    const name = raw.trim().replace(/[{}]/g, "");
+    if (!name) return;
+    const token = `{{${name}}}`;
+    const cursor = variableCursor.current;
+    const field = cursor?.field ?? variableField;
+    setDesign((current) => {
+      const value = String(current[field] ?? "");
+      const start = cursor?.field === field ? Math.min(cursor.start, value.length) : value.length;
+      const end = cursor?.field === field ? Math.min(cursor.end, value.length) : value.length;
+      variableCursor.current = { field, start: start + token.length, end: start + token.length };
+      return { ...current, [field]: `${value.slice(0, start)}${token}${value.slice(end)}` };
+    });
+    setDirty(true);
+  }
+  const designRef = useRef(design);
+  designRef.current = design;
+
+  const previewSource = useMemo(() => {
+    if (legacyHtml !== null) return legacyHtml;
+    return renderDesign(design, { preview: true, editable: true }).html
+      .replaceAll("{{email}}", "customer@example.com")
+      .replaceAll("{{name}}", "Customer");
+  }, [design, legacyHtml]);
+
+  const renderedPreview = useRef(previewSource);
+  if (!fromPreview.current) renderedPreview.current = previewSource;
+
+  useEffect(() => {
+    if (fromPreview.current) {
+      fromPreview.current = false;
+      return;
+    }
+    setFrameVersion((value) => value + 1);
+  }, [previewSource]);
+
+  function update<K extends keyof MailDesign>(key: K, value: MailDesign[K]) {
+    setDesign((current) => ({ ...current, [key]: value }));
+    setDirty(true);
+  }
+
+  function bindPreview() {
+    const doc = frameRef.current?.contentDocument;
+    if (!doc || legacyHtml !== null) return;
+    doc.querySelectorAll<HTMLElement>("[data-edit]").forEach((element) => {
+      element.setAttribute("contenteditable", "true");
+      element.setAttribute("spellcheck", "true");
+      element.addEventListener("click", (event) => {
+        if (element.tagName === "A") event.preventDefault();
+      });
+      element.addEventListener("keydown", (event) => {
+        const field = element.dataset.edit;
+        if (event.key === "Enter" && field !== "body" && field !== "footer") event.preventDefault();
+      });
+      element.addEventListener("blur", () => {
+        const field = element.dataset.edit as keyof MailDesign | undefined;
+        if (!field) return;
+        let value = editableText(element, field);
+        if ((field === "heading" && value === "Click to add a heading") || (field === "footer" && value === "Click to add a footer note") || (field === "body" && value === "Click to write your message")) {
+          value = "";
+        }
+        if (String(designRef.current[field] ?? "") === value) return;
+        fromPreview.current = true;
+        setDesign((current) => ({ ...current, [field]: value }));
+        setDirty(true);
+      });
+    });
+    doc.querySelectorAll<HTMLElement>("[data-image]").forEach((element) => {
+      element.addEventListener("click", () => {
+        const field = element.dataset.image;
+        setOpenSection("images");
+        const input = field === "logoImage" ? logoImageInput : field === "extraImage" ? extraImageInput : mainImageInput;
+        input.current?.click();
+      });
+    });
+    doc.querySelectorAll("a").forEach((anchor) => {
+      anchor.addEventListener("click", (event) => event.preventDefault());
+    });
+  }
+
+  async function uploadFromPreview(file: File | undefined, field: "logoImage" | "mainImage" | "extraImage") {
+    if (!file) return;
+    try {
+      const dataUrl = await prepareImage(file, 1200);
+      setDesign((current) => ({
+        ...current,
+        [field]: dataUrl,
+        showIllustration: field === "mainImage" ? true : current.showIllustration,
+      }));
+      setDirty(true);
+    } catch (problem) {
+      notify(problem instanceof Error ? problem.message : "Could not use this image.");
+    }
+  }
+
+  function startNew(layout: LayoutId) {
     setDesign(presetDesign(layout));
     setEditingId("");
+    setLegacyHtml(null);
+    setLegacyTemplate(false);
+    setDirty(false);
+    setOpenSection("content");
+    setView("edit");
   }
 
   function edit(template: SavedTemplate) {
     const saved = readDesign(template);
+    setLegacyTemplate(!saved);
     if (saved) {
       setDesign({ ...saved, name: saved.name || template.templateId });
+      setLegacyHtml(null);
     } else {
       setDesign({
         ...presetDesign("newsletter"),
         name: template.templateId,
-        heading: template.templateId,
-        body: template.text || template.html.replace(/<[^>]+>/g, " ").trim(),
+        subject: template.templateId,
+        heading: "",
+        body: template.text || template.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
       });
+      setLegacyHtml(null);
     }
     setEditingId(template.templateId);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setDirty(false);
+    setOpenSection("content");
+    setView("edit");
+  }
+
+  async function persist(id: string, value: MailDesign, html: string, text: string, groupId: string) {
+    const res = await gateway("/panel/templates", {
+      headers: { authorization: `Bearer ${token}` },
+      body: { templateId: id, html, text, groupId },
+    });
+    if (res.status !== 200) {
+      notify((res.data as { error?: string })?.error ?? "Could not save the template");
+      return false;
+    }
+    await onSaved();
+    return true;
   }
 
   async function save(asCopy = false) {
     if (!design.name.trim()) {
-      notify("Give this design a name before saving");
+      notify("Give this template a name before saving");
+      setOpenSection("content");
       return;
     }
-    const id = editingId && !asCopy ? editingId : templateKey(asCopy ? `${design.name} copy` : design.name);
+    const ids = templates.map((item) => item.templateId);
+    const id = editingId && !asCopy ? editingId : templateKey(asCopy ? `${design.name} copy` : design.name, ids);
+    const original = legacyTemplate && editingId ? templates.find((item) => item.templateId === editingId) : undefined;
+    if (original && !dirty && !asCopy) {
+      notify(`“${design.name}” is already saved`);
+      return;
+    }
+    const value = asCopy ? { ...design, name: `${design.name} copy` } : design;
+    const rendered = original && !dirty ? { html: original.html, text: original.text } : renderDesign(value);
     setSaving(true);
     try {
-      const res = await gateway("/panel/templates", {
-        headers: { authorization: `Bearer ${token}` },
-        body: { templateId: id, html: rendered.html, text: rendered.text, groupId: "custom-design" },
-      });
-      if (res.status !== 200) {
-        notify((res.data as { error?: string })?.error ?? "Could not save the design");
-        return;
+      if (await persist(id, value, rendered.html, rendered.text, "custom-design")) {
+        setDesign(value);
+        setEditingId(id);
+        setDirty(false);
+        setLegacyTemplate(false);
+        notify(`Saved “${value.name}”`);
       }
-      setEditingId(id);
-      await onSaved();
-      notify(`Saved “${design.name}”`);
     } finally {
       setSaving(false);
     }
   }
 
+  async function duplicate(template: SavedTemplate) {
+    const ids = templates.map((item) => item.templateId);
+    const label = `${templateLabel(template)} copy`;
+    const id = templateKey(label, ids);
+    const saved = readDesign(template);
+    let html = template.html;
+    if (saved) html = renderDesign({ ...saved, name: label }).html;
+    if (await persist(id, saved ?? design, html, template.text, template.groupId ?? "custom-design")) notify(`Created “${label}”`);
+  }
+
   async function remove(template: SavedTemplate) {
-    if (!window.confirm(`Delete “${templateLabel(template)}”?`)) return;
     const res = await gateway(`/panel/templates/${encodeURIComponent(template.templateId)}`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${token}` },
     });
+    setConfirmDelete("");
     if (res.status !== 200) {
-      notify("Could not delete the design");
+      notify("Could not delete the template");
       return;
     }
-    if (editingId === template.templateId) setEditingId("");
+    if (editingId === template.templateId) {
+      setEditingId("");
+      setView("library");
+    }
     await onSaved();
-    notify("Design deleted");
+    notify(`Deleted “${templateLabel(template)}”`);
+  }
+
+  function useCurrent() {
+    const rendered = renderDesign(design);
+    onUse({
+      templateId: editingId || templateKey(design.name || "design", []),
+      groupId: "custom-design",
+      html: rendered.html,
+      text: rendered.text,
+    });
+  }
+
+  const linkWarnings = [
+    design.highlight.trim() && !isValidLink(design.highlightUrl) ? "The highlighted link address is not valid. Start it with https://" : "",
+    design.showButton && !isValidLink(design.buttonUrl) ? "The button link address is not valid. Start it with https://" : "",
+  ].filter(Boolean);
+
+  if (view === "library") {
+    return (
+      <div className="grid gap-4">
+        <section className="cb-pane p-5 sm:p-6" aria-label="Start a template">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-[20px] font-semibold tracking-[-0.02em]">Create a template</h2>
+              <p className="cb-muted mt-1 text-sm">Pick a starting style. You can change the text, images, colors, and layout afterwards.</p>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {LAYOUTS.map((layout) => {
+              const sample = renderDesign(presetDesign(layout.id), { preview: true }).html;
+              return (
+                <button
+                  key={layout.id}
+                  type="button"
+                  onClick={() => startNew(layout.id)}
+                  className="group overflow-hidden rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] text-left transition hover:-translate-y-0.5 hover:border-[var(--cb-line-2)] hover:shadow-[var(--cb-shadow)]"
+                >
+                  <span className="relative block h-44 overflow-hidden border-b border-[var(--cb-line)] bg-white">
+                    <iframe
+                      title=""
+                      tabIndex={-1}
+                      sandbox=""
+                      srcDoc={sample}
+                      className="pointer-events-none absolute left-0 top-0 h-[560px] w-[640px] origin-top-left border-0"
+                      style={{ transform: "scale(0.42)" }}
+                    />
+                  </span>
+                  <span className="flex items-center justify-between gap-2 p-3">
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{layout.label}</span>
+                      <span className="cb-muted block truncate text-xs">{layout.hint}</span>
+                    </span>
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--cb-pill)] text-[var(--cb-on-pill)]">
+                      <Plus size={15} />
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="cb-pane p-5 sm:p-6" aria-label="Saved templates">
+          <div className="mb-4">
+            <h2 className="text-[20px] font-semibold tracking-[-0.02em]">
+              Your templates{templates.length ? ` · ${templates.length}` : ""}
+            </h2>
+            <p className="cb-muted mt-1 text-sm">Edit, copy, or delete a template, or use it to write an email.</p>
+          </div>
+          {templates.length === 0 ? (
+            <div className="grid justify-items-center gap-2 rounded-2xl border border-dashed border-[var(--cb-line-2)] p-8 text-center">
+              <LayoutTemplate size={26} />
+              <p className="text-sm font-semibold">No templates yet</p>
+              <p className="cb-muted text-sm">Choose a starting style above to create your first template.</p>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {templates.map((template) => {
+                const label = templateLabel(template);
+                const deleting = confirmDelete === template.templateId;
+                return (
+                  <article key={template.templateId} className="overflow-hidden rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)]">
+                    <button type="button" onClick={() => edit(template)} className="relative block h-52 w-full overflow-hidden border-b border-[var(--cb-line)] bg-white" aria-label={`Edit ${label}`}>
+                      <iframe
+                        title={`Preview of ${label}`}
+                        tabIndex={-1}
+                        sandbox=""
+                        srcDoc={previewHtml(template.html, template.text).replaceAll("{{email}}", "customer@example.com").replaceAll("{{name}}", "Customer")}
+                        className="pointer-events-none absolute left-1/2 top-0 h-[720px] w-[640px] border-0"
+                        style={{ transform: "translateX(-50%) scale(0.55)" }}
+                      />
+                      <span className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/45 to-transparent pb-3 pt-8 text-xs font-semibold text-white opacity-0 transition group-hover:opacity-100">
+                        Click to edit
+                      </span>
+                    </button>
+                    <div className="grid gap-3 p-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{label}</p>
+                        <p className="cb-muted truncate text-xs">Subject: {templateSubject(template)}</p>
+                      </div>
+                      {deleting ? (
+                        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--cb-well)] p-2 text-sm">
+                          <span className="flex-1 font-semibold">Delete this template?</span>
+                          <Button variant="ink" onClick={() => void remove(template)}>
+                            Delete
+                          </Button>
+                          <Button onClick={() => setConfirmDelete("")}>Cancel</Button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          <Button variant="ink" onClick={() => onUse(template)}>
+                            <Send size={14} /> Use
+                          </Button>
+                          <Button onClick={() => edit(template)}>
+                            <Pencil size={14} /> Edit
+                          </Button>
+                          <Button onClick={() => void duplicate(template)} aria-label={`Duplicate ${label}`}>
+                            <Copy size={14} /> Copy
+                          </Button>
+                          <Button variant="ghost" onClick={() => setConfirmDelete(template.templateId)} aria-label={`Delete ${label}`}>
+                            <Trash2 size={14} />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    );
   }
 
   return (
-    <div className="grid gap-4">
-      <section className="cb-pane p-5" aria-label="Saved designs">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-[17px] font-semibold tracking-[-0.01em]">Saved designs</h2>
-            <p className="cb-muted text-[12.5px]">Open a design to edit it, or use it in Compose and Campaigns.</p>
+    <div className="grid gap-4 lg:grid-cols-[minmax(300px,0.8fr)_minmax(0,1.2fr)]">
+      <section className="cb-pane grid content-start gap-4 p-5" aria-label="Template editor">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <button type="button" onClick={() => setView("library")} className="cb-muted mb-1 text-xs font-semibold underline underline-offset-4">
+              ← All templates
+            </button>
+            <h2 className="truncate text-[20px] font-semibold tracking-[-0.02em]">{editingId ? design.name || "Edit template" : "New template"}</h2>
+            <p className="cb-muted text-sm">{dirty ? "You have unsaved changes." : editingId ? "All changes are saved." : "Save it when you are happy with the design."}</p>
+            {legacyTemplate && (
+              <p className="cb-muted mt-1 text-xs">This template was made outside the designer. Its text is shown in the Newsletter layout, and saving your changes keeps that layout.</p>
+            )}
           </div>
-          <Button onClick={() => chooseLayout("welcome")}>New design</Button>
-        </div>
-        {templates.length === 0 ? (
-          <p className="cb-muted text-sm">No saved designs yet. Pick a starting layout below and save it.</p>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {templates.map((template) => (
-              <article
-                key={template.templateId}
-                className={`cb-well overflow-hidden rounded-2xl ${editingId === template.templateId ? "ring-2 ring-[var(--cb-primary)]" : ""}`}
+          <div className="flex flex-wrap gap-2">
+            <span className="lg:hidden">
+              <Button onClick={() => document.getElementById("template-live-preview")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                <Eye size={15} /> Preview
+              </Button>
+            </span>
+            <Button variant="ink" disabled={saving} onClick={() => void save(false)}>
+              {dirty || !editingId ? <Save size={15} /> : <Check size={15} />}
+              {saving ? "Saving..." : editingId ? "Save changes" : "Save template"}
+            </Button>
+          </div>
+        </header>
+        <input
+          ref={logoImageInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            void uploadFromPreview(e.target.files?.[0], "logoImage");
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={mainImageInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            void uploadFromPreview(e.target.files?.[0], "mainImage");
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={extraImageInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            void uploadFromPreview(e.target.files?.[0], "extraImage");
+            e.target.value = "";
+          }}
+        />
+
+        <div>
+          <p className="mb-2 text-[12.5px] font-semibold">Layout</p>
+          <div className="grid grid-cols-2 gap-2">
+            {LAYOUTS.map((layout) => (
+              <button
+                key={layout.id}
+                type="button"
+                onClick={() => {
+                  if (design.layout === layout.id) return;
+                  const preset = presetDesign(layout.id);
+                  setDesign((current) => ({
+                    ...current,
+                    layout: layout.id,
+                    align: preset.align,
+                    showIllustration: preset.showIllustration || Boolean(current.mainImage),
+                    showBadge: layout.id === "account" ? true : current.showBadge,
+                    showButton: layout.id === "newsletter" ? true : current.showButton,
+                  }));
+                  setDirty(true);
+                }}
+                className={`rounded-xl border px-3 py-2 text-left transition ${
+                  design.layout === layout.id ? "border-[var(--cb-primary)] bg-[var(--cb-well)]" : "border-[var(--cb-line)] hover:bg-[var(--cb-well)]"
+                }`}
               >
-                <iframe
-                  title={`Preview of ${templateLabel(template)}`}
-                  sandbox=""
-                  srcDoc={template.html || `<pre style="font-family:Arial;padding:16px;white-space:pre-wrap">${escapeHtml(template.text)}</pre>`}
-                  className="pointer-events-none h-40 w-full border-0 bg-white"
-                  tabIndex={-1}
-                />
-                <div className="grid gap-2 p-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{templateLabel(template)}</p>
-                    <p className="cb-muted truncate text-xs">{templateSubject(template)}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button variant="ink" onClick={() => onUse(template)}>
-                      Use
-                    </Button>
-                    <Button onClick={() => edit(template)}>Edit</Button>
-                    <Button variant="ghost" onClick={() => void remove(template)}>
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-              </article>
+                <span className="block text-sm font-semibold">{layout.label}</span>
+                <span className="cb-muted block truncate text-xs">{layout.hint}</span>
+              </button>
             ))}
           </div>
-        )}
-      </section>
-
-      <section className="cb-pane p-5" aria-label="Email designer">
-        <div className="mb-4">
-          <h2 className="text-[17px] font-semibold tracking-[-0.01em]">
-            {editingId ? `Editing ${editingId}` : "Create a custom email"}
-          </h2>
-          <p className="cb-muted text-[12.5px]">Choose a starting layout, change the content and style, then save it to reuse.</p>
-        </div>
-        <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {LAYOUTS.map((layout) => (
-            <button
-              key={layout.id}
-              type="button"
-              onClick={() => chooseLayout(layout.id)}
-              className={`cb-well rounded-2xl p-3 text-left transition ${design.layout === layout.id ? "ring-2 ring-[var(--cb-primary)]" : ""}`}
-            >
-              <span className="block text-sm font-semibold">{layout.label}</span>
-              <span className="cb-muted block text-xs">{layout.hint}</span>
-            </button>
-          ))}
         </div>
 
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <div className="grid content-start gap-3">
-            <div className="grid gap-3 md:grid-cols-2">
-              <Label label="Design name">
-                <input className="cb-input" value={design.name} onChange={(e) => set("name", e.target.value)} placeholder="Welcome email" />
-              </Label>
-              <Label label="Email subject">
-                <input className="cb-input" value={design.subject} onChange={(e) => set("subject", e.target.value)} />
-              </Label>
-              <Label label="Brand name">
-                <input className="cb-input" value={design.brand} onChange={(e) => set("brand", e.target.value)} />
-              </Label>
-              <Label label="Logo image URL (optional)">
-                <input className="cb-input" value={design.logoUrl} onChange={(e) => set("logoUrl", e.target.value)} placeholder="https://..." />
-              </Label>
-            </div>
-            <Label label="Heading">
-              <input className="cb-input" value={design.heading} onChange={(e) => set("heading", e.target.value)} />
-            </Label>
-            <div className="grid gap-3 md:grid-cols-2">
-              <Label label="Highlighted link text">
-                <input className="cb-input" value={design.highlight} onChange={(e) => set("highlight", e.target.value)} placeholder="yourdomain.com" />
-              </Label>
-              <Label label="Highlighted link URL">
-                <input className="cb-input" value={design.highlightUrl} onChange={(e) => set("highlightUrl", e.target.value)} />
-              </Label>
-            </div>
-            <Label label="Greeting">
-              <input className="cb-input" value={design.greeting} onChange={(e) => set("greeting", e.target.value)} placeholder="Hello {{name}}," />
-            </Label>
-            <Label label="Message. Blank line starts a paragraph. [Link text](https://...) adds a link. **bold** makes text bold.">
-              <textarea className="cb-input min-h-40" rows={7} value={design.body} onChange={(e) => set("body", e.target.value)} />
-            </Label>
-
-            <div className="cb-well grid gap-3 rounded-2xl p-3">
-              <label className="flex items-center gap-2 text-sm font-semibold">
-                <input type="checkbox" checked={design.showButton} onChange={(e) => set("showButton", e.target.checked)} />
-                Show a button
+        <Section icon={<Type size={17} />} title="Text" hint="Name, subject, heading, and message" open={openSection === "content"} onToggle={() => setOpenSection(openSection === "content" ? null : "content")}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Template name">
+              <input className="cb-input" value={design.name} onChange={(e) => update("name", e.target.value)} placeholder="Welcome email" />
+            </Field>
+            <Field label="Email subject">
+              <input
+                className="cb-input"
+                value={design.subject}
+                onChange={(e) => update("subject", e.target.value)}
+                onFocus={(e) => rememberCursor("subject", e.currentTarget)}
+                onSelect={(e) => rememberCursor("subject", e.currentTarget)}
+              />
+            </Field>
+          </div>
+          {design.layout !== "welcome" && (
+            <Field label="Brand name">
+              <input className="cb-input" value={design.brand} onChange={(e) => update("brand", e.target.value)} />
+            </Field>
+          )}
+          <Field label="Heading">
+            <input
+              className="cb-input"
+              value={design.heading}
+              onChange={(e) => update("heading", e.target.value)}
+              onFocus={(e) => rememberCursor("heading", e.currentTarget)}
+              onSelect={(e) => rememberCursor("heading", e.currentTarget)}
+            />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Highlighted text">
+              <input className="cb-input" value={design.highlight} onChange={(e) => update("highlight", e.target.value)} placeholder="yourdomain.com" />
+            </Field>
+            <Field label="Highlighted text links to">
+              <input className="cb-input" value={design.highlightUrl} onChange={(e) => update("highlightUrl", e.target.value)} placeholder="https://..." />
+            </Field>
+          </div>
+          <Field label="Greeting">
+            <input
+              className="cb-input"
+              value={design.greeting}
+              onChange={(e) => update("greeting", e.target.value)}
+              onFocus={(e) => rememberCursor("greeting", e.currentTarget)}
+              onSelect={(e) => rememberCursor("greeting", e.currentTarget)}
+              placeholder="Hello {{name}},"
+            />
+          </Field>
+          <Field label="Message" hint="Leave a blank line between paragraphs. Write [link text](https://...) for a link and **bold** for bold text.">
+            <textarea
+              className="cb-input min-h-36"
+              rows={6}
+              value={design.body}
+              onChange={(e) => update("body", e.target.value)}
+              onFocus={(e) => rememberCursor("body", e.currentTarget)}
+              onSelect={(e) => rememberCursor("body", e.currentTarget)}
+            />
+          </Field>
+          <Field label="Footer note">
+            <textarea
+              className="cb-input min-h-16"
+              rows={2}
+              value={design.footer}
+              onChange={(e) => update("footer", e.target.value)}
+              onFocus={(e) => rememberCursor("footer", e.currentTarget)}
+              onSelect={(e) => rememberCursor("footer", e.currentTarget)}
+            />
+          </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={design.showBadge} onChange={(e) => update("showBadge", e.target.checked)} />
+            Show an account badge
+          </label>
+          {design.showBadge && (
+            <Field label="Badge text" hint="{{email}} is replaced with the recipient's address.">
+              <input
+                className="cb-input"
+                value={design.badgeText}
+                onChange={(e) => update("badgeText", e.target.value)}
+                onFocus={(e) => rememberCursor("badgeText", e.currentTarget)}
+                onSelect={(e) => rememberCursor("badgeText", e.currentTarget)}
+              />
+            </Field>
+          )}
+          <div className="grid gap-2 rounded-xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold">Insert a variable</p>
+              <label className="flex items-center gap-2 text-xs">
+                <span className="cb-muted">Insert into</span>
+                <select
+                  className="cb-input h-8 w-auto py-0 text-xs"
+                  value={variableField}
+                  onChange={(event) => {
+                    setVariableField(event.target.value as VariableField);
+                    variableCursor.current = null;
+                  }}
+                >
+                  {(Object.keys(VARIABLE_FIELD_LABELS) as VariableField[]).map((field) => (
+                    <option key={field} value={field}>
+                      {VARIABLE_FIELD_LABELS[field]}
+                    </option>
+                  ))}
+                </select>
               </label>
-              {design.showButton && (
-                <div className="grid gap-3 md:grid-cols-2">
-                  <Label label="Button text">
-                    <input className="cb-input" value={design.buttonLabel} onChange={(e) => set("buttonLabel", e.target.value)} />
-                  </Label>
-                  <Label label="Button link">
-                    <input className="cb-input" value={design.buttonUrl} onChange={(e) => set("buttonUrl", e.target.value)} />
-                  </Label>
-                </div>
-              )}
-              <label className="flex items-center gap-2 text-sm font-semibold">
-                <input type="checkbox" checked={design.showBadge} onChange={(e) => set("showBadge", e.target.checked)} />
-                Show an account badge
-              </label>
-              {design.showBadge && (
-                <Label label="Badge text. {{email}} becomes the recipient address.">
-                  <input className="cb-input" value={design.badgeText} onChange={(e) => set("badgeText", e.target.value)} />
-                </Label>
-              )}
-              <label className="flex items-center gap-2 text-sm font-semibold">
-                <input type="checkbox" checked={design.showIllustration} onChange={(e) => set("showIllustration", e.target.checked)} />
-                Show illustration
-              </label>
             </div>
-
-            <Label label="Footer note">
-              <textarea className="cb-input min-h-16" rows={2} value={design.footer} onChange={(e) => set("footer", e.target.value)} />
-            </Label>
-
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {(
-                [
-                  ["accent", "Accent color"],
-                  ["background", "Outer background"],
-                  ["card", "Email background"],
-                  ["textColor", "Text color"],
-                ] as const
-              ).map(([key, label]) => (
-                <Label key={key} label={label}>
-                  <span className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      className="h-10 w-12 cursor-pointer rounded-lg border border-[var(--cb-line)] bg-transparent"
-                      value={safeColor(design[key], "#000000")}
-                      onChange={(e) => set(key, e.target.value)}
-                    />
-                    <input className="cb-input" value={design[key]} onChange={(e) => set(key, e.target.value)} />
-                  </span>
-                </Label>
+            <div className="flex flex-wrap gap-1.5">
+              {templateVariables.map((variable) => (
+                <button
+                  key={`${variable.key}-${variable.column}`}
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => insertTemplateVariable(variable.key)}
+                  className="rounded-full border border-[var(--cb-line)] px-3 py-1.5 font-mono text-xs font-semibold hover:bg-[var(--cb-well)]"
+                  title={variable.column ? `From the column “${variable.column}”` : "Click to insert"}
+                >
+                  {variable.token}
+                </button>
               ))}
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <Label label="Text alignment">
-                <select className="cb-input" value={design.align} onChange={(e) => set("align", e.target.value === "left" ? "left" : "center")}>
-                  <option value="center">Center</option>
-                  <option value="left">Left</option>
-                </select>
-              </Label>
-              <Label label="Add account footer when sending">
-                <select className="cb-input" value={design.includeFooter} onChange={(e) => set("includeFooter", e.target.value === "yes" ? "yes" : "no")}>
-                  <option value="no">No</option>
-                  <option value="yes">Yes</option>
-                </select>
-              </Label>
-            </div>
-            <p className="cb-muted text-xs">
-              Placeholders: {"{{name}}"} and {"{{email}}"} are filled for each recipient when the design is sent.
-            </p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="ink" disabled={saving} onClick={() => void save(false)}>
-                {saving ? "Saving..." : editingId ? "Save changes" : "Save design"}
-              </Button>
-              {editingId && (
-                <Button disabled={saving} onClick={() => void save(true)}>
-                  Save as a copy
-                </Button>
-              )}
-              <Button variant="ghost" onClick={() => setShowHtml((value) => !value)}>
-                {showHtml ? "Hide HTML" : "View HTML"}
-              </Button>
+              <input
+                className="cb-input h-9 max-w-56 text-sm"
+                value={customVariable}
+                onChange={(event) => setCustomVariable(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    insertTemplateVariable(customVariable);
+                    setCustomVariable("");
+                  }
+                }}
+                placeholder="Custom variable, e.g. invoice_no"
+                aria-label="Custom template variable"
+              />
+              <button
+                type="button"
+                className="cb-btn"
+                disabled={!customVariable.trim()}
+                onClick={() => {
+                  insertTemplateVariable(customVariable);
+                  setCustomVariable("");
+                }}
+              >
+                <Plus size={14} />
+                Add variable
+              </button>
             </div>
-            {showHtml && <textarea className="cb-input min-h-40 font-mono text-xs" readOnly value={rendered.html} />}
+            <p className="cb-faint text-xs">
+              {templateColumns.length
+                ? "These variables come from the columns in the uploaded Excel list. Each recipient gets the value from their own row."
+                : "Upload an Excel list in Compose to see variables for its columns. Each recipient gets the value from their own row."}
+            </p>
           </div>
+        </Section>
 
-          <div className="min-w-0 xl:sticky xl:top-4 xl:self-start">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-sm font-semibold">Live preview</p>
-              <p className="cb-muted truncate text-xs">{design.subject}</p>
-            </div>
-            <iframe
-              title="Email preview"
-              sandbox=""
-              srcDoc={rendered.html.replaceAll("{{email}}", "customer@example.com").replaceAll("{{name}}", "Customer")}
-              className="h-[680px] w-full rounded-2xl border border-[var(--cb-line)] bg-white"
+        <Section icon={<ImagePlus size={17} />} title="Images" hint="Upload a logo, a main image, or an extra image" open={openSection === "images"} onToggle={() => setOpenSection(openSection === "images" ? null : "images")}>
+          {design.layout !== "welcome" && (
+            <ImageUpload
+              label="Logo"
+              hint="Shown at the top of the email."
+              value={design.logoImage}
+              onChange={(value) => update("logoImage", value)}
             />
+          )}
+          {design.layout !== "welcome" && !design.logoImage && (
+            <Field label="Or use a logo from a web address">
+              <input className="cb-input" value={design.logoUrl} onChange={(e) => update("logoUrl", e.target.value)} placeholder="https://..." />
+            </Field>
+          )}
+          <ImageUpload
+            label={design.layout === "welcome" || design.layout === "account" ? "Main image" : "Image above the message"}
+            hint="Replaces the built-in illustration."
+            value={design.mainImage}
+            width={design.mainImageWidth}
+            onChange={(value) => {
+              update("mainImage", value);
+              if (value) update("showIllustration", true);
+            }}
+            onWidth={(value) => update("mainImageWidth", value)}
+          />
+          {!design.mainImage && (design.layout === "welcome" || design.layout === "account") && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={design.showIllustration} onChange={(e) => update("showIllustration", e.target.checked)} />
+              Show the built-in illustration
+            </label>
+          )}
+          <ImageUpload
+            label="Extra image"
+            hint="Shown below the message."
+            value={design.extraImage}
+            width={design.extraImageWidth}
+            onChange={(value) => update("extraImage", value)}
+            onWidth={(value) => update("extraImageWidth", value)}
+          />
+          <p className="cb-faint text-xs">PNG, JPG, GIF, or WebP. Large images are resized automatically so the email stays small.</p>
+        </Section>
+
+        <Section icon={<MousePointerClick size={17} />} title="Button" hint={design.showButton ? `“${design.buttonLabel}”` : "No button"} open={openSection === "button"} onToggle={() => setOpenSection(openSection === "button" ? null : "button")}>
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={design.showButton} onChange={(e) => update("showButton", e.target.checked)} />
+            Show a button
+          </label>
+          {design.showButton && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Button text">
+                <input
+                  className="cb-input"
+                  value={design.buttonLabel}
+                  onChange={(e) => update("buttonLabel", e.target.value)}
+                  onFocus={(e) => rememberCursor("buttonLabel", e.currentTarget)}
+                  onSelect={(e) => rememberCursor("buttonLabel", e.currentTarget)}
+                />
+              </Field>
+              <Field label="Button opens">
+                <input className="cb-input" value={design.buttonUrl} onChange={(e) => update("buttonUrl", e.target.value)} placeholder="https://..." />
+              </Field>
+            </div>
+          )}
+        </Section>
+
+        <Section icon={<Palette size={17} />} title="Style" hint="Colors, font, size, and alignment" open={openSection === "style"} onToggle={() => setOpenSection(openSection === "style" ? null : "style")}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                ["accent", "Links and buttons"],
+                ["textColor", "Text"],
+                ["card", "Email background"],
+                ["background", "Area around email"],
+              ] as const
+            ).map(([key, label]) => (
+              <Field key={key} label={label}>
+                <span className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label={label}
+                    className="h-10 w-12 cursor-pointer rounded-lg border border-[var(--cb-line)] bg-transparent"
+                    value={safeColor(design[key], "#000000")}
+                    onChange={(e) => update(key, e.target.value)}
+                  />
+                  <input className="cb-input" value={design[key]} onChange={(e) => update(key, e.target.value)} />
+                </span>
+              </Field>
+            ))}
           </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Font">
+              <select className="cb-input" value={design.fontFamily} onChange={(e) => update("fontFamily", e.target.value)}>
+                {FONTS.map((font) => (
+                  <option key={font.value} value={font.value}>
+                    {font.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={`Heading size · ${design.headingSize}px`}>
+              <input type="range" min={18} max={42} value={design.headingSize} onChange={(e) => update("headingSize", Number(e.target.value))} className="mt-3" />
+            </Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5 text-sm">
+              <span className="text-[12.5px] font-semibold">Alignment</span>
+              <div className="flex gap-1 rounded-xl bg-[var(--cb-well)] p-1">
+                <button type="button" onClick={() => update("align", "left")} className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-sm ${design.align === "left" ? "bg-[var(--cb-surface)] font-semibold shadow-sm" : ""}`}>
+                  <AlignLeft size={15} /> Left
+                </button>
+                <button type="button" onClick={() => update("align", "center")} className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-sm ${design.align === "center" ? "bg-[var(--cb-surface)] font-semibold shadow-sm" : ""}`}>
+                  <AlignCenter size={15} /> Center
+                </button>
+              </div>
+            </div>
+            <label className="flex items-end gap-2 pb-2 text-sm">
+              <input type="checkbox" checked={design.includeFooter === "yes"} onChange={(e) => update("includeFooter", e.target.checked ? "yes" : "no")} />
+              Add the account footer when sending
+            </label>
+          </div>
+        </Section>
+
+        {linkWarnings.map((warning) => (
+          <p key={warning} className="text-sm text-[var(--cb-down)]">{warning}</p>
+        ))}
+
+        <div className="flex flex-wrap gap-2 border-t border-[var(--cb-line)] pt-4">
+          {editingId && (
+            <Button disabled={saving} onClick={() => void save(true)}>
+              <Copy size={15} /> Save as copy
+            </Button>
+          )}
+          <Button onClick={useCurrent}>
+            <Send size={15} /> Use in Compose
+          </Button>
+          {editingId && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const template = templates.find((item) => item.templateId === editingId);
+                if (template && window.confirm(`Delete “${templateLabel(template)}”?`)) void remove(template);
+              }}
+            >
+              <Trash2 size={15} /> Delete
+            </Button>
+          )}
         </div>
       </section>
+
+      <aside id="template-live-preview" className="cb-pane flex min-w-0 flex-col overflow-hidden lg:sticky lg:top-0 lg:self-start" aria-label="Live preview">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cb-line)] px-5 py-4">
+          <div className="flex items-center gap-2">
+            <Eye size={17} />
+            <h2 className="text-[15px] font-semibold">Live preview</h2>
+          </div>
+          <span className="cb-muted inline-flex items-center gap-1.5 text-xs">
+            <Pencil size={13} /> Click any text to edit it. Click an image to replace it.
+          </span>
+        </header>
+        <div className="border-b border-[var(--cb-line)] px-5 py-3 text-sm">
+          <span className="cb-muted">Subject: </span>
+          <span className="font-semibold">{design.subject || "No subject"}</span>
+        </div>
+        <div className="bg-[var(--cb-well)] p-3 sm:p-4">
+          <iframe
+            key={frameVersion}
+            ref={frameRef}
+            title="Template live preview"
+            sandbox="allow-same-origin"
+            srcDoc={renderedPreview.current}
+            onLoad={bindPreview}
+            className="block h-[720px] w-full rounded-2xl border-0 bg-white shadow-[0_18px_40px_-24px_rgba(0,0,0,.35)]"
+          />
+        </div>
+      </aside>
     </div>
   );
 }

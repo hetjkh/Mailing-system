@@ -123,7 +123,10 @@ export function handleSendEmail(
 
     const mail = buildMail(db, tenant.id, payload);
     const bodyBytes =
-      Buffer.byteLength(mail.html, "utf8") + Buffer.byteLength(mail.text, "utf8") + attachments.totalBytes;
+      Buffer.byteLength(mail.html, "utf8") +
+      Buffer.byteLength(mail.text, "utf8") +
+      attachments.totalBytes +
+      mail.attachments.filter((item) => item.cid).reduce((sum, item) => sum + item.content.length, 0);
     if (bodyBytes > tenant.maxMessageBytes) return fail(219, custRef);
 
     const units = creditUnitsForBytes(bodyBytes) * recipients.length;
@@ -151,8 +154,8 @@ export function handleSendEmail(
       db.prepare(
         `INSERT INTO messages (
           id, tenant_id, message_id, cust_ref, ack_id, request_ip, credit_units, payload_json, status, created_at,
-          traffic_type, ingress, batch_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          traffic_type, ingress, batch_id, ab_variant
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         newId("msg"),
         tenant.id,
@@ -167,6 +170,7 @@ export function handleSendEmail(
         trafficType,
         options.ingress ?? "json",
         options.batchId ?? null,
+        typeof (payload as { abVariant?: unknown }).abVariant === "string" ? String((payload as { abVariant?: unknown }).abVariant).slice(0, 1) : null,
       );
       enqueueDelivery(db, tenant.id, messageId, trafficType);
       db.exec("COMMIT");

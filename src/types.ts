@@ -39,6 +39,7 @@ export type SendMessage = {
   recipient?: unknown;
   mtag?: unknown;
   template?: unknown;
+  templateValues?: unknown;
   attachments?: unknown;
   trafficType?: unknown;
 };

@@ -18,6 +18,8 @@ export function parseCsvText(content: string): string[][] {
   let cell = "";
   let quoted = false;
   const text = content.replace(/^\uFEFF/, "");
+  const firstLine = text.split(/\r?\n/).find((line) => line.trim()) ?? "";
+  const delimiter = firstLine.includes(",") ? "," : firstLine.includes("\t") ? "\t" : firstLine.includes(";") ? ";" : ",";
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i]!;
     if (quoted) {
@@ -34,7 +36,7 @@ export function parseCsvText(content: string): string[][] {
       continue;
     }
     if (char === '"') quoted = true;
-    else if (char === "," || char === ";" || char === "\t") {
+    else if (char === delimiter) {
       row.push(cell);
       cell = "";
     } else if (char === "\n" || char === "\r") {
@@ -213,6 +215,12 @@ export function buildCampaignCsv(
     templateId: string;
     fromName: string;
     includeFooter: string;
+    personalize?: (value: string, row: RecipientRow, html: boolean) => string;
+    valuesFor?: (row: RecipientRow) => Record<string, string>;
+    attachments?: { name: string; attachmentData: string }[];
+    fromEmail?: string;
+    replyTo?: string;
+    recipientAttachmentColumn?: string;
   },
 ) {
   const lines: string[] = [];
@@ -224,22 +232,37 @@ export function buildCampaignCsv(
     const name = recipientName(row);
     const copies = clampCopies(pick(row, ["copies", "times", "repeat", "count"]) || options.copies);
     const values: Record<string, string> = { name, email };
-    for (const [key, value] of Object.entries(row)) values[normalizeHeader(key) || key] = value;
+    for (const [key, value] of Object.entries(row)) {
+      values[key] = value;
+      values[normalizeHeader(key) || key] = value;
+      values[key.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")] = value;
+    }
+    Object.assign(values, options.valuesFor?.(row) ?? {});
     for (let copy = 1; copy <= copies; copy += 1) {
-      const fill = (value: string) =>
-        value.replaceAll("{{name}}", name).replaceAll("{{email}}", email).replaceAll("{name}", name).replaceAll("{email}", email);
+      const fill = (value: string, html = false) =>
+        options.personalize
+          ? options.personalize(value, row, html)
+          : value.replaceAll("{{name}}", name).replaceAll("{{email}}", email).replaceAll("{name}", name).replaceAll("{email}", email);
+      const rowTemplate = row.abContentOverride === "yes" ? "" : pick(row, ["templateid"]) || options.templateId;
       lines.push(
         JSON.stringify({
           toEmail: email,
           custRef: pick(row, ["custref"]) ? `${pick(row, ["custref"])}-${copy}` : `list${stamp}${index}x${copy}`,
-          subject: pick(row, ["subject"]) || options.subject || "Message",
+          subject: fill(pick(row, ["subject"]) || options.subject || "Message"),
           text: fill(pick(row, ["text", "msgplain"]) || options.text),
-          html: options.templateId ? "" : fill(pick(row, ["html", "msghtml"]) || options.html),
-          templateId: pick(row, ["templateid"]) || options.templateId,
+          html: rowTemplate ? "" : fill(pick(row, ["html", "msghtml"]) || options.html, true),
+          templateId: rowTemplate,
           name,
-          fromName: pick(row, ["fromname"]) || options.fromName,
+          fromName: fill(pick(row, ["fromname"]) || options.fromName),
+          fromEmail: options.fromEmail || "",
+          replyTo: options.replyTo || "",
           includeFooter: pick(row, ["includefooter"]) || options.includeFooter,
           templateValues: JSON.stringify(values),
+          ...(options.attachments?.length ? { attachments: JSON.stringify(options.attachments) } : {}),
+          ...(options.recipientAttachmentColumn && row[options.recipientAttachmentColumn]
+            ? { recipientAttachments: row[options.recipientAttachmentColumn] }
+            : {}),
+          ...(row.abVariant === "A" || row.abVariant === "B" ? { abVariant: row.abVariant } : {}),
         }),
       );
       count += 1;

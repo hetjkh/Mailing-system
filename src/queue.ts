@@ -43,6 +43,12 @@ export function claimDueJobs(db: GatewayDb, limit = 10): DeliveryJob[] {
     .prepare(
       `SELECT * FROM delivery_jobs
        WHERE status = 'queued' AND next_attempt_at <= ?
+         AND NOT EXISTS (
+           SELECT 1 FROM messages m
+           JOIN batches b ON b.id = m.batch_id
+           WHERE m.message_id = delivery_jobs.message_id
+             AND b.status IN ('paused', 'cancelled')
+         )
        ORDER BY CASE COALESCE(pool, 'pure_trans')
          WHEN 'pure_trans' THEN 0
          WHEN 'semi_trans' THEN 1

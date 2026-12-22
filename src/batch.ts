@@ -16,6 +16,7 @@ import { getTenantByUsername, listFromEmails, listReplyTo } from "./db.js";
 import { asString } from "./errors.js";
 import { newId } from "./ids.js";
 import { handleSendEmail } from "./sendEmail.js";
+import { ensureContactTables } from "./contacts.js";
 import type { SendPayload } from "./types.js";
 
 export type BatchRow = Record<string, string>;
@@ -69,10 +70,11 @@ export async function processQueuedBatches(
     .prepare(
       `SELECT * FROM batches
        WHERE status IN ('queued', 'processing')
+          OR (status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ?)
        ORDER BY created_at ASC
        LIMIT ?`,
     )
-    .all(options.limitBatches ?? 1) as {
+    .all(new Date().toISOString(), options.limitBatches ?? 1) as {
     id: string;
     tenant_id: string;
     filename: string;
@@ -128,6 +130,10 @@ async function processBatch(
   let seen = 0;
   let handled = 0;
 
+  const currentStatus = () =>
+    String((db.prepare("SELECT status FROM batches WHERE id = ?").get(batch.id) as { status?: string } | undefined)?.status ?? "");
+  if (["paused", "cancelled"].includes(currentStatus())) return;
+
   db.prepare("UPDATE batches SET status = 'processing', updated_at = ? WHERE id = ?").run(
     new Date().toISOString(),
     batch.id,
@@ -141,7 +147,20 @@ async function processBatch(
         continue;
       }
       if (handled >= rowBudget) break;
-      const payload = rowToPayload(row, fromEmail, replyTo, processed);
+      if (handled % 5 === 0 && ["paused", "cancelled"].includes(currentStatus())) {
+        persistProgress(db, batch.id, processed, accepted, failed, lastError, currentStatus());
+        return;
+      }
+      const missing = missingRecipientFiles(db, batch.tenant_id, row);
+      if (missing.length) {
+        failed += 1;
+        lastError = `Attachment file not found: ${missing.join(", ")}`;
+        processed += 1;
+        seen += 1;
+        handled += 1;
+        continue;
+      }
+      const payload = rowToPayload(row, fromEmail, replyTo, processed, db, batch.tenant_id);
       const result = handleSendEmail(db, request, payload, {
         tenantId: batch.tenant_id,
         ip: "127.0.0.1",
@@ -173,6 +192,11 @@ async function processBatch(
 
   const total = db.prepare("SELECT total_rows FROM batches WHERE id = ?").get(batch.id) as { total_rows: number };
   const done = processed >= Number(total.total_rows ?? 0);
+  const statusNow = currentStatus();
+  if (statusNow === "paused" || statusNow === "cancelled") {
+    persistProgress(db, batch.id, processed, accepted, failed, lastError, statusNow);
+    return;
+  }
   persistProgress(db, batch.id, processed, accepted, failed, lastError, done ? "done" : "processing");
 }
 
@@ -232,13 +256,26 @@ function persistProgress(
   ).run(status, processed, accepted, failed, lastError, new Date().toISOString(), batchId);
 }
 
-function rowToPayload(row: BatchRow, defaultFrom: string, defaultReply: string, index: number): SendPayload {
-  const templateId = row.templateId || row.TemplateID || "";
+function rowToPayload(
+  row: BatchRow,
+  defaultFrom: string,
+  defaultReply: string,
+  index: number,
+  db?: GatewayDb,
+  tenantId?: string,
+): SendPayload {
+  const templateId = row.abContentOverride === "yes" ? "" : row.templateId || row.TemplateID || "";
   const attachments = rowAttachments(row);
+  if (db && tenantId) {
+    for (const file of recipientFilesForRow(db, tenantId, row).files) {
+      if (!attachments.some((item) => item.name.toLowerCase() === file.name.toLowerCase())) attachments.push(file);
+    }
+  }
   return {
     version: "1.0",
     includeFooter: row.includeFooter || "yes",
     requestType: "Single",
+    ...(row.abVariant === "A" || row.abVariant === "B" ? { abVariant: row.abVariant } : {}),
     message: {
       custRef: row.custRef || `batch${Date.now()}${index}`,
       fromEmail: row.fromEmail || defaultFrom,
@@ -258,6 +295,15 @@ function rowToPayload(row: BatchRow, defaultFrom: string, defaultReply: string, 
             },
           }
         : undefined,
+      templateValues: templateId
+        ? undefined
+        : {
+            ...parseJsonMap(row.templateValues),
+            ...Object.fromEntries(
+              Object.entries(row).filter(([key]) => !["templateValues", "attachments", "attachment_data", "attachmentData"].includes(key)),
+            ),
+            email: row.toEmail || row.recipient || "",
+          },
       attachments: attachments.length ? attachments : undefined,
     },
   };
@@ -287,6 +333,62 @@ function rowAttachments(row: BatchRow): { name: string; attachmentData: string }
     }
   }
   return [];
+}
+
+const RECIPIENT_ATTACHMENT_COLUMNS = new Set([
+  "recipientattachments",
+  "attachment",
+  "attachments",
+  "attachmentfile",
+  "attachmentfilename",
+  "invoice",
+  "invoicefile",
+]);
+
+export function recipientAttachmentNames(row: BatchRow): string[] {
+  const names: string[] = [];
+  const hasData = Boolean(row.attachment_data || row.attachmentData);
+  for (const [key, value] of Object.entries(row)) {
+    const normalized = key.trim().toLowerCase().replace(/[\s_-]+/g, "");
+    const namedFile = (normalized === "attachmentname") && !hasData;
+    if (!RECIPIENT_ATTACHMENT_COLUMNS.has(normalized) && !namedFile) continue;
+    if (!value) continue;
+    if (normalized === "attachments" && value.trim().startsWith("[")) continue;
+    for (const part of value.split(/[;|,]/)) {
+      const name = part.trim().split(/[\\/]/).pop()?.trim() ?? "";
+      if (name && !names.some((item) => item.toLowerCase() === name.toLowerCase())) names.push(name);
+    }
+  }
+  return names;
+}
+
+function recipientFilesForRow(db: GatewayDb, tenantId: string, row: BatchRow) {
+  const files: { name: string; attachmentData: string }[] = [];
+  const missing: string[] = [];
+  const names = recipientAttachmentNames(row);
+  if (!names.length) return { files, missing };
+  let lookup: ReturnType<GatewayDb["prepare"]> | null = null;
+  try {
+    ensureContactTables(db);
+    lookup = db.prepare("SELECT name, attachment_data FROM recipient_files WHERE tenant_id = ? AND lower(name) = lower(?)");
+  } catch {
+    return { files, missing: names };
+  }
+  for (const name of names) {
+    let found: { name: string; attachment_data: string } | undefined;
+    try {
+      found = lookup.get(tenantId, name) as { name: string; attachment_data: string } | undefined;
+    } catch {
+      found = undefined;
+    }
+    if (found) files.push({ name: found.name, attachmentData: found.attachment_data });
+    else missing.push(name);
+  }
+  return { files, missing };
+}
+
+function missingRecipientFiles(db: GatewayDb, tenantId: string, row: BatchRow) {
+  return recipientFilesForRow(db, tenantId, row).missing;
 }
 
 function parseJsonMap(raw: string | undefined): Record<string, string> {

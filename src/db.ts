@@ -293,6 +293,23 @@ export function migrate(db: GatewayDb): void {
   addColumnIfMissing(db, "messages", "batch_id", "batch_id TEXT");
   addColumnIfMissing(db, "delivery_jobs", "pool", "pool TEXT NOT NULL DEFAULT 'pure_trans'");
   addColumnIfMissing(db, "batches", "processed_rows", "processed_rows INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "batches", "scheduled_at", "scheduled_at TEXT");
+  addColumnIfMissing(db, "batches", "name", "name TEXT");
+  addColumnIfMissing(db, "batches", "kind", "kind TEXT NOT NULL DEFAULT 'campaign'");
+  addColumnIfMissing(db, "batches", "parent_batch_id", "parent_batch_id TEXT");
+  addColumnIfMissing(db, "batches", "options_json", "options_json TEXT");
+  addColumnIfMissing(db, "messages", "ab_variant", "ab_variant TEXT");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS campaign_drafts (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      content_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+    );
+  `);
 }
 
 function addColumnIfMissing(db: GatewayDb, table: string, column: string, ddl: string): void {

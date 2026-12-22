@@ -22,6 +22,7 @@ import { newToken } from "./ids.js";
 import { tenantAnalytics } from "./analytics.js";
 import { publicBaseUrl } from "./config.js";
 import { createBatch, processQueuedBatches } from "./batch.js";
+import { applyCampaignOptions, type CampaignOptions } from "./campaigns.js";
 import { requestDoubleOptIn } from "./consent.js";
 import { isValidEmail } from "./email.js";
 import { isValidWebhookUrl } from "./webhook.js";
@@ -81,7 +82,15 @@ export function panelProfile(db: GatewayDb, tenantId: string) {
 export function panelMessages(db: GatewayDb, tenantId: string) {
   return db
     .prepare(
-      `SELECT message_id, cust_ref, status, credit_units, created_at, traffic_type, ingress
+      `SELECT message_id, cust_ref, status, credit_units, created_at, traffic_type, ingress,
+              json_extract(payload_json, '$.message.recipient') AS recipient,
+              json_extract(payload_json, '$.message.subject') AS subject,
+              (SELECT r.status_desc FROM delivery_reports r
+                WHERE r.message_id = messages.message_id AND r.tenant_id = messages.tenant_id
+                ORDER BY r.processed_at DESC, r.rowid DESC LIMIT 1) AS status_desc,
+              (SELECT r.esp_reason FROM delivery_reports r
+                WHERE r.message_id = messages.message_id AND r.tenant_id = messages.tenant_id
+                ORDER BY r.processed_at DESC, r.rowid DESC LIMIT 1) AS failure_reason
        FROM messages WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100`,
     )
     .all(tenantId);
@@ -152,11 +161,15 @@ export async function panelCreateBatch(
   db: GatewayDb,
   tenantId: string,
   input: { filename?: string; format?: "csv" | "jsonl"; content: string },
+  options: CampaignOptions = {},
 ) {
   const format = input.format === "jsonl" ? "jsonl" : "csv";
   const created = createBatch(db, tenantId, input.filename ?? `upload.${format}`, format, input.content);
-  await processQueuedBatches(db, stubRequest());
-  return { ...created, batch: getBatch(db, created.batchId) };
+  const applied = applyCampaignOptions(db, tenantId, created.batchId, options);
+  if (!options.background && !applied.scheduledAt) {
+    await processQueuedBatches(db, stubRequest());
+  }
+  return { ...created, batch: getBatch(db, created.batchId), scheduledAt: applied.scheduledAt };
 }
 
 export function panelSetWebhook(

@@ -43,8 +43,8 @@ export function applyTracking(
 
   if (html) {
     html = rewriteHtmlLinks(db, input, html, base);
-    html += `<img src="${openUrl}" width="1" height="1" alt="" />`;
-    html += `<p><a href="${unsubscribeUrl}">Unsubscribe</a></p>`;
+    const tracking = `<img src="${openUrl}" width="1" height="1" alt="" /><p><a href="${unsubscribeUrl}">Unsubscribe</a></p>`;
+    html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${tracking}</body>`) : html + tracking;
   }
   if (text) {
     text = rewriteTextLinks(db, input, text, base);

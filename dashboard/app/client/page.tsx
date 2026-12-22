@@ -5,7 +5,6 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUp,
-  BarChart3,
   Check,
   ChevronRight,
   Link2,
@@ -21,9 +20,12 @@ import { gateway, type Json } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Count } from "@/components/ui/count";
+import { ComposePanel, plainTextFromHtml, templatePlaceholders, type MailType } from "@/components/compose-panel";
+import { AnalyticsInsights, DashboardInsights, type AnalyticsData } from "@/components/analytics-insights";
 import {
   MailDesigner,
   readDesign,
+  previewHtml,
   templateLabel,
   templateSubject,
   type SavedTemplate,
@@ -34,11 +36,35 @@ import {
   clampCopies,
   readRecipientFile,
   recipientEmail,
-  recipientName,
   tableToRows,
   parseCsvText,
   type RecipientRow,
 } from "@/lib/recipient-list";
+import {
+  applyPersonalization,
+  columnsAsVariables,
+  findVariables,
+  listColumns,
+  resolveMapping,
+  valuesForRow,
+  type VariableMapping,
+} from "@/lib/personalization";
+import { PersonalizationPanel } from "@/components/personalization-panel";
+import { ConsentPanel, TrackingPanel, WebhooksPanel } from "@/components/activity-panels";
+import { ContactsPanel } from "@/components/contacts-panel";
+import { RecentMessages } from "@/components/recent-messages";
+import { ListQuality } from "@/components/list-quality";
+import {
+  CampaignOptionsPanel,
+  CampaignProgress,
+  defaultCampaignSettings,
+  type CampaignSettings,
+  type Draft,
+} from "@/components/campaign-tools";
+import { cleanRecipientList, isValidRecipientEmail } from "@/lib/personalization";
+import { RecipientSources } from "@/components/recipient-sources";
+import { detectAttachmentColumn } from "@/lib/contacts";
+import { Users } from "lucide-react";
 
 type Tab =
   | "dashboard"
@@ -46,6 +72,7 @@ type Tab =
   | "template"
   | "delivery"
   | "campaigns"
+  | "contacts"
   | "tracking"
   | "webhooks"
   | "consent"
@@ -73,6 +100,7 @@ const TOP_TABS: { id: Tab; label: string }[] = [
   { id: "template", label: "Templates" },
   { id: "delivery", label: "Delivery" },
   { id: "campaigns", label: "Campaigns" },
+  { id: "contacts", label: "Contacts" },
   { id: "analytics", label: "Analytics" },
 ];
 
@@ -82,6 +110,7 @@ const TITLES: Record<Tab, string> = {
   template: "Templates",
   delivery: "Delivery",
   campaigns: "Campaigns",
+  contacts: "Contacts",
   tracking: "Tracking",
   webhooks: "Webhooks",
   consent: "Consent",
@@ -110,9 +139,8 @@ export default function ClientDashboardPage() {
   const [html, setHtml] = useState("<p>This message was sent from the client dashboard.</p>");
   const [custRef, setCustRef] = useState(() => `client-${Date.now()}`);
   const [includeFooter, setIncludeFooter] = useState("yes");
-  const [attachName, setAttachName] = useState("note.txt");
-  const [attachBody, setAttachBody] = useState("attached from client dashboard");
-  const [useAttachment, setUseAttachment] = useState(false);
+  const [uploadedFiles, setUploadedFiles] = useState<{ id: string; name: string; size: number; attachmentData: string }[]>([]);
+  const [uploadError, setUploadError] = useState("");
 
   const [templates, setTemplates] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState("");
@@ -128,20 +156,47 @@ export default function ClientDashboardPage() {
   const [batches, setBatches] = useState<Record<string, unknown>[]>([]);
   const [copies, setCopies] = useState(1);
   const [composeDesign, setComposeDesign] = useState("");
+  const [mailType, setMailType] = useState<MailType>("text");
+  const [templateValues, setTemplateValues] = useState<Record<string, string>>({});
+  const [templateGroupId, setTemplateGroupId] = useState("");
   const [templateCopies, setTemplateCopies] = useState(1);
   const [campaignCopies, setCampaignCopies] = useState(1);
   const [campaignDesign, setCampaignDesign] = useState("");
   const [campaignSubject, setCampaignSubject] = useState("");
   const [campaignFile, setCampaignFile] = useState("");
   const [campaignRows, setCampaignRows] = useState<RecipientRow[]>([]);
+  const [mappingOverrides, setMappingOverrides] = useState<VariableMapping>({});
+  const [customVariables, setCustomVariables] = useState<string[]>([]);
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [campaignInsertTarget, setCampaignInsertTarget] = useState<"subject" | "message" | "fromName">("message");
+  const [recipientSource, setRecipientSource] = useState("");
+  const [recipientAttachmentColumn, setRecipientAttachmentColumn] = useState("");
+  const [campaignSettings, setCampaignSettings] = useState<CampaignSettings>(defaultCampaignSettings);
+  const [campaignKind, setCampaignKind] = useState<"campaign" | "followup">("campaign");
+  const [campaignParent, setCampaignParent] = useState("");
+  const [campaignRefresh, setCampaignRefresh] = useState(0);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [draftName, setDraftName] = useState("");
+  const [draftId, setDraftId] = useState("");
+  const [testEmail, setTestEmail] = useState("");
+  const [testBusy, setTestBusy] = useState(false);
+  const [fallbacks, setFallbacks] = useState<Record<string, string>>({});
+  const [removeInvalid, setRemoveInvalid] = useState(true);
+  const [removeDuplicates, setRemoveDuplicates] = useState(false);
+  const [contactsSection, setContactsSection] = useState<"lists" | "segments" | "files" | "suppression">("lists");
+  const [pendingListSave, setPendingListSave] = useState<{ rows: RecipientRow[]; name: string } | null>(null);
+  const [suppressedEmails, setSuppressedEmails] = useState<Set<string>>(new Set());
+  const [excludeSuppressed, setExcludeSuppressed] = useState(true);
   const [campaignJsonl, setCampaignJsonl] = useState("");
   const [campaignError, setCampaignError] = useState("");
   const [pasteFormat, setPasteFormat] = useState<"csv" | "jsonl">("csv");
 
   const [webhookUrl, setWebhookUrl] = useState("http://127.0.0.1:3000/demo/webhook");
+  const [webhookFormat, setWebhookFormat] = useState<"json" | "query">("json");
+  const [consentConfirmUrl, setConsentConfirmUrl] = useState("");
   const [consentEmail, setConsentEmail] = useState("");
   const [consentList, setConsentList] = useState<Record<string, unknown>[]>([]);
-  const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
 
   const resultText = useMemo(() => JSON.stringify(result, null, 2), [result]);
   const loggedIn = Boolean(token && profile);
@@ -169,6 +224,124 @@ export default function ClientDashboardPage() {
     return { authorization: `Bearer ${token}` };
   }
 
+  useEffect(() => {
+    if (!token) return;
+    void gateway("/panel/suppression", { headers: { authorization: `Bearer ${token}` } }).then((res) => {
+      const rows = ((res.data as { suppression?: { email: string }[] })?.suppression ?? []) as { email: string }[];
+      setSuppressedEmails(new Set(rows.map((row) => row.email.toLowerCase())));
+    });
+  }, [token, tab]);
+
+  const sendableRows = cleanRecipientList(
+    excludeSuppressed
+      ? campaignRows.filter((row) => !suppressedEmails.has(recipientEmail(row).toLowerCase()))
+      : campaignRows,
+    { removeInvalid, removeDuplicates },
+  ).filter((row) => isValidRecipientEmail(recipientEmail(row)) || !removeInvalid);
+  const activeAttachmentColumn =
+    recipientAttachmentColumn === "__none" ? "" : recipientAttachmentColumn || detectAttachmentColumn(campaignRows);
+
+  function loadSavedRecipients(rows: RecipientRow[], name: string, label: string) {
+    setCampaignRows(rows);
+    setCampaignFile(name);
+    setCampaignJsonl("");
+    setCampaignError("");
+    setMappingOverrides({});
+    setPreviewIndex(0);
+    setRecipientSource(label);
+    setRecipientAttachmentColumn(detectAttachmentColumn(rows));
+  }
+
+  function listQualityPanel(context: "compose" | "campaign") {
+    const design =
+      context === "campaign"
+        ? templates.find((item) => item.templateId === campaignDesign)
+        : mailType === "template"
+          ? templates.find((item) => item.templateId === composeDesign)
+          : undefined;
+    const content = design
+      ? [design.html, design.text, context === "campaign" ? campaignSubject || templateSubject(design) : subject, fromName]
+      : mailType === "html"
+        ? [html, context === "campaign" ? campaignSubject || subject : subject, fromName]
+        : [text, context === "campaign" ? campaignSubject || subject : subject, fromName];
+    const insert = (snippet: string) => {
+      if (design) {
+        if (context === "campaign") setCampaignSubject((current) => `${current || templateSubject(design)}${snippet}`);
+        else setSubject((current) => `${current}${snippet}`);
+        setToast("The template content is edited on the Templates tab, so the condition was added to the subject.");
+        return;
+      }
+      if (mailType === "html") setHtml((current) => `${current}${snippet}`);
+      else setText((current) => `${current}${current ? "\n" : ""}${snippet}`);
+    };
+    return (
+      <ListQuality
+        rows={campaignRows}
+        content={[...content, campaignSettings.abEnabled ? campaignSettings.subjectB : "", campaignSettings.abEnabled ? campaignSettings.contentB : ""]}
+        mappingOverrides={mappingOverrides}
+        fallbacks={fallbacks}
+        onFallbackChange={(variable, value) => setFallbacks((current) => ({ ...current, [variable]: value }))}
+        removeInvalid={removeInvalid}
+        removeDuplicates={removeDuplicates}
+        onRemoveInvalidChange={setRemoveInvalid}
+        onRemoveDuplicatesChange={setRemoveDuplicates}
+        suppressedEmails={suppressedEmails}
+        onInsert={insert}
+      />
+    );
+  }
+
+  function campaignOptionsPanel(context: "compose" | "campaign") {
+    const design = context === "campaign" ? templates.find((item) => item.templateId === campaignDesign) : undefined;
+    return (
+      <CampaignOptionsPanel
+        settings={campaignSettings}
+        onChange={setCampaignSettings}
+        recipientCount={sendableRows.length}
+        testEmail={testEmail}
+        onTestEmailChange={setTestEmail}
+        onSendTest={() => void sendTestEmail(context)}
+        testBusy={testBusy}
+        drafts={drafts}
+        onSaveDraft={() => void saveDraft()}
+        onLoadDraft={loadDraft}
+        onDeleteDraft={(draft) => void deleteDraft(draft)}
+        draftName={draftName}
+        onDraftNameChange={setDraftName}
+        subjectA={context === "campaign" ? campaignSubject || (design ? templateSubject(design) : subject) : subject}
+      />
+    );
+  }
+
+  function recipientSourcesPanel() {
+    return (
+      <RecipientSources
+        token={token}
+        rows={campaignRows}
+        fileName={campaignFile}
+        sourceLabel={recipientSource}
+        attachmentColumn={recipientAttachmentColumn}
+        onAttachmentColumnChange={setRecipientAttachmentColumn}
+        onLoadRows={loadSavedRecipients}
+        onSaveList={() => {
+          setPendingListSave({
+            rows: campaignRows,
+            name: (campaignFile || "Uploaded list").replace(/\.[^.]+$/, ""),
+          });
+          setContactsSection("lists");
+          setTab("contacts");
+        }}
+        onManage={(section) => {
+          setContactsSection(section);
+          setTab("contacts");
+        }}
+        suppressedEmails={suppressedEmails}
+        excludeSuppressed={excludeSuppressed}
+        onExcludeSuppressedChange={setExcludeSuppressed}
+      />
+    );
+  }
+
   async function login() {
     await run(async () => {
       const res = await gateway("/panel/login", { body: { username, password } });
@@ -183,6 +356,7 @@ export default function ClientDashboardPage() {
       setFromEmail(me.fromAddresses[0] ?? "");
       setReplyTo(me.replyTo[0] ?? me.fromAddresses[0] ?? "");
       setWebhookUrl(me.webhookUrl ?? "http://127.0.0.1:3000/demo/webhook");
+      setWebhookFormat(me.webhookFormat === "query" ? "query" : "json");
       setResult(res.data);
       setToast(`Signed in as ${me.username}`);
       setTab("dashboard");
@@ -217,7 +391,7 @@ export default function ClientDashboardPage() {
 
   async function refreshAnalytics() {
     const res = await gateway("/panel/analytics", { headers: authHeaders() });
-    setAnalytics((res.data ?? {}) as Record<string, unknown>);
+    setAnalytics((res.data ?? {}) as AnalyticsData);
     setResult(res.data);
   }
 
@@ -231,6 +405,7 @@ export default function ClientDashboardPage() {
     void refreshMessages();
     void refreshTemplates();
     void refreshAnalytics();
+    void refreshConsent();
   }, [loggedIn]);
 
   useEffect(() => {
@@ -295,22 +470,492 @@ export default function ClientDashboardPage() {
     await refreshAnalytics();
   }
 
+  function composeAttachments() {
+    const items = uploadedFiles.map((file) => ({ name: file.name, attachmentData: file.attachmentData }));
+    return items.length ? items : undefined;
+  }
+
+  function readFileAsBase64(file: File) {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result ?? "");
+        resolve(result.includes(",") ? result.slice(result.indexOf(",") + 1) : result);
+      };
+      reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addLocalFiles(list: FileList | null, fromFolder = false) {
+    if (!list?.length) return;
+    const allowed = ["pdf", "txt", "csv", "png", "jpg", "jpeg", "doc", "docx", "xls", "xlsx", "zip"];
+    const maxBytes = 2 * 1024 * 1024;
+    const accepted: { id: string; name: string; size: number; attachmentData: string }[] = [];
+    const problems: string[] = [];
+    let skippedInFolder = 0;
+    for (const file of Array.from(list)) {
+      const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
+      if (!allowed.includes(ext)) {
+        if (!fromFolder) problems.push(`${file.name}: this file type is not allowed`);
+        else skippedInFolder += 1;
+        continue;
+      }
+      if (file.size === 0) {
+        problems.push(`${file.name}: the file is empty`);
+        continue;
+      }
+      if (file.size > maxBytes) {
+        problems.push(`${file.name}: larger than 2 MB`);
+        continue;
+      }
+      try {
+        accepted.push({
+          id: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name,
+          size: file.size,
+          attachmentData: await readFileAsBase64(file),
+        });
+      } catch {
+        problems.push(`${file.name}: could not be read`);
+      }
+    }
+    setUploadedFiles((current) => {
+      const next = [...current];
+      for (const file of accepted) {
+        const duplicate = next.some(
+          (item) => item.name === file.name && item.size === file.size && item.attachmentData === file.attachmentData,
+        );
+        if (duplicate) continue;
+        let name = file.name;
+        let copy = 2;
+        while (next.some((item) => item.name === name)) {
+          const dot = file.name.lastIndexOf(".");
+          name = dot > 0 ? `${file.name.slice(0, dot)} (${copy})${file.name.slice(dot)}` : `${file.name} (${copy})`;
+          copy += 1;
+        }
+        next.push({ ...file, name });
+      }
+      return next;
+    });
+    if (skippedInFolder) {
+      problems.push(`${skippedInFolder} ${skippedInFolder === 1 ? "file" : "files"} in the folder skipped because the file type is not allowed`);
+    }
+    setUploadError(problems.join(" · "));
+  }
+
+  function personalizationContext(content: string[], subjectText: string) {
+    const columns = listColumns(campaignRows);
+    const columnVariables = columnsAsVariables(columns);
+    const variables = [...findVariables(subjectText, fromName, ...content)];
+    for (const item of columnVariables) {
+      if (!variables.some((variable) => variable.toLowerCase() === item.key.toLowerCase())) variables.push(item.key);
+    }
+    const mapping = resolveMapping(variables, columns, mappingOverrides);
+    const withFallbacks = (values: Record<string, string>) => {
+      const next = { ...values };
+      for (const [variable, fallback] of Object.entries(fallbacks)) {
+        if (!fallback) continue;
+        const key = Object.keys(next).find((item) => item.toLowerCase() === variable.toLowerCase());
+        if (key === undefined) next[variable] = fallback;
+        else if (!String(next[key] ?? "").trim()) next[key] = fallback;
+      }
+      return next;
+    };
+    return {
+      personalize: (value: string, row: RecipientRow, html: boolean) =>
+        applyPersonalization(value, valuesForRow(row, variables, mapping, columnVariables), { html, fallbacks }),
+      valuesFor: (row: RecipientRow) => withFallbacks(valuesForRow(row, variables, mapping, columnVariables)),
+    };
+  }
+
+  function applyAbVariants(rows: RecipientRow[]): RecipientRow[] {
+    if (!campaignSettings.abEnabled || rows.length < 2) return rows;
+    const shareB = (100 - campaignSettings.abSplit) / 100;
+    let assignedB = 0;
+    return rows.map((row, index) => {
+      const shouldBeB = assignedB < Math.floor((index + 1) * shareB);
+      if (shouldBeB) assignedB += 1;
+      if (!shouldBeB) return { ...row, abVariant: "A" };
+      const next: RecipientRow = { ...row, abVariant: "B" };
+      if (campaignSettings.subjectB.trim()) next.subject = campaignSettings.subjectB;
+      if (campaignSettings.contentB.trim()) {
+        next.text = campaignSettings.contentB;
+        next.html = `<p>${campaignSettings.contentB
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll("\n", "<br>")}</p>`;
+        next.abContentOverride = "yes";
+      }
+      return next;
+    });
+  }
+
+  function campaignRequestOptions() {
+    const scheduledAt =
+      campaignSettings.scheduleEnabled && campaignSettings.scheduledAt
+        ? new Date(campaignSettings.scheduledAt).toISOString()
+        : null;
+    if (campaignSettings.scheduleEnabled && (!scheduledAt || new Date(scheduledAt).getTime() <= Date.now())) {
+      throw new Error("Choose a future date and time for the scheduled campaign.");
+    }
+    return {
+      name: campaignSettings.name.trim() || (campaignFile || "Campaign").replace(/\.[^.]+$/, ""),
+      scheduledAt,
+      kind: campaignSettings.abEnabled ? "ab" : campaignKind,
+      parentBatchId: campaignParent || null,
+      background: true,
+      ab: campaignSettings.abEnabled
+        ? { enabled: true, split: campaignSettings.abSplit, subjectB: campaignSettings.subjectB }
+        : undefined,
+    };
+  }
+
+  async function loadDrafts() {
+    const res = await gateway("/panel/drafts", { headers: authHeaders() });
+    if (res.status === 200) setDrafts(((res.data as { drafts?: Draft[] }).drafts ?? []) as Draft[]);
+  }
+
+  useEffect(() => {
+    if (!token) return;
+    void gateway("/panel/drafts", { headers: { authorization: `Bearer ${token}` } }).then((res) => {
+      if (res.status === 200) setDrafts(((res.data as { drafts?: Draft[] }).drafts ?? []) as Draft[]);
+    });
+  }, [token]);
+
+  async function saveDraft() {
+    const res = await gateway("/panel/drafts", {
+      headers: authHeaders(),
+      body: {
+        id: draftId || undefined,
+        name: draftName,
+        content: {
+          subject,
+          text,
+          html,
+          mailType,
+          fromName,
+          fromEmail,
+          replyTo,
+          campaignSubject,
+          campaignDesign,
+          composeDesign,
+          campaignRows,
+          campaignFile,
+          campaignSettings,
+          fallbacks,
+          mappingOverrides,
+          recipientSource,
+        },
+      },
+    });
+    if (res.status !== 200) {
+      setToast((res.data as { error?: string })?.error ?? "Could not save the draft");
+      return;
+    }
+    const data = res.data as { id: string; drafts: Draft[] };
+    setDraftId(data.id);
+    setDrafts(data.drafts);
+    setToast(`Draft “${draftName}” saved`);
+  }
+
+  function loadDraft(draft: Draft) {
+    const content = draft.content as Record<string, unknown>;
+    if (typeof content.subject === "string") setSubject(content.subject);
+    if (typeof content.text === "string") setText(content.text);
+    if (typeof content.html === "string") setHtml(content.html);
+    if (content.mailType === "text" || content.mailType === "html" || content.mailType === "template") setMailType(content.mailType);
+    if (typeof content.fromName === "string") setFromName(content.fromName);
+    if (typeof content.campaignSubject === "string") setCampaignSubject(content.campaignSubject);
+    if (typeof content.campaignDesign === "string") setCampaignDesign(content.campaignDesign);
+    if (typeof content.composeDesign === "string") setComposeDesign(content.composeDesign);
+    if (Array.isArray(content.campaignRows)) setCampaignRows(content.campaignRows as RecipientRow[]);
+    if (typeof content.campaignFile === "string") setCampaignFile(content.campaignFile);
+    if (content.campaignSettings && typeof content.campaignSettings === "object") {
+      setCampaignSettings({ ...defaultCampaignSettings, ...(content.campaignSettings as CampaignSettings), scheduleEnabled: false });
+    }
+    if (content.fallbacks && typeof content.fallbacks === "object") setFallbacks(content.fallbacks as Record<string, string>);
+    if (content.mappingOverrides && typeof content.mappingOverrides === "object") setMappingOverrides(content.mappingOverrides as VariableMapping);
+    if (typeof content.recipientSource === "string") setRecipientSource(content.recipientSource);
+    setCampaignJsonl("");
+    setDraftId(draft.id);
+    setDraftName(draft.name);
+    setToast(`Opened draft “${draft.name}”`);
+  }
+
+  async function deleteDraft(draft: Draft) {
+    const res = await gateway(`/panel/drafts/${draft.id}`, { method: "DELETE", headers: authHeaders() });
+    if (res.status === 200) {
+      setDrafts(((res.data as { drafts?: Draft[] }).drafts ?? []) as Draft[]);
+      if (draftId === draft.id) setDraftId("");
+    }
+  }
+
+  async function sendTestEmail(context: "compose" | "campaign") {
+    const address = testEmail.trim();
+    if (!isValidRecipientEmail(address)) {
+      setToast("Enter a valid email address for the test");
+      return;
+    }
+    setTestBusy(true);
+    try {
+      const design = context === "campaign" ? templates.find((item) => item.templateId === campaignDesign) : templates.find((item) => item.templateId === composeDesign);
+      const useTemplate = context === "campaign" ? Boolean(design) : mailType === "template" && Boolean(design);
+      const subjectText = context === "campaign" ? campaignSubject || (design ? templateSubject(design) : subject) : subject;
+      const content =
+        useTemplate && design
+          ? [design.html, design.text]
+          : mailType === "html"
+            ? [html, plainTextFromHtml(html)]
+            : [text];
+      const personalization = personalizationContext(content, subjectText);
+      const sample = sendableRows[0] ?? campaignRows[0] ?? { email: address };
+      const fill = (value: string, asHtml = false) => personalization.personalize(value, sample, asHtml);
+      const body = useTemplate && design
+        ? {
+            template: {
+              templateId: design.templateId,
+              templateValues: { ...personalization.valuesFor(sample), email: recipientEmail(sample) || address },
+            },
+          }
+        : mailType === "html"
+          ? { html: fill(html, true), text: fill(plainTextFromHtml(html)) }
+          : { text: fill(text), html: "" };
+      const res = await gateway("/panel/send", {
+        headers: authHeaders(),
+        body: {
+          version: "1.0",
+          includeFooter,
+          requestType: "Single",
+          message: {
+            custRef: `test-${Date.now()}`,
+            fromEmail,
+            fromName: fill(fromName),
+            replyTo,
+            recipient: address,
+            subject: `[Test] ${fill(subjectText)}`,
+            attachments: composeAttachments(),
+            ...body,
+          },
+        },
+      });
+      const data = res.data as { requestStatus?: string; statusDesc?: string; messageId?: string };
+      setToast(
+        data?.requestStatus === "success"
+          ? `Test email accepted for ${address}${data.messageId ? ` · message ID ${data.messageId}` : ""}`
+          : data?.statusDesc ?? "The test email could not be sent",
+      );
+      await refreshMessages();
+    } finally {
+      setTestBusy(false);
+    }
+  }
+
+  function reuseCampaignContent(content: string, campaign: { id: string; name: string }, format = "jsonl") {
+    const rows: RecipientRow[] = [];
+    let firstSubject = "";
+    let firstText = "";
+    let firstHtml = "";
+    let firstTemplate = "";
+    const items: Record<string, unknown>[] = [];
+    if (format === "csv") {
+      for (const row of tableToRows(parseCsvText(content))) items.push(row);
+    } else {
+      for (const line of content.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        try {
+          items.push(JSON.parse(line) as Record<string, unknown>);
+        } catch {
+          // ignore lines that are not JSON
+        }
+      }
+    }
+    for (const item of items) {
+      const pickItem = (...names: string[]) => {
+        const key = Object.keys(item).find((name) => names.includes(name.toLowerCase().replace(/[\s_-]+/g, "")));
+        return key ? String(item[key] ?? "") : "";
+      };
+      const subjectValue = pickItem("subject");
+      const textValue = pickItem("text", "msgplain");
+      const htmlValue = pickItem("html", "msghtml");
+      const templateValue = pickItem("templateid");
+      if (!firstSubject && subjectValue) firstSubject = subjectValue;
+      if (!firstText && textValue) firstText = textValue;
+      if (!firstHtml && htmlValue) firstHtml = htmlValue;
+      if (!firstTemplate && templateValue) firstTemplate = templateValue;
+      const row: RecipientRow = {};
+      if (format === "csv") {
+        for (const [key, value] of Object.entries(item)) row[key] = String(value ?? "");
+      }
+      if (item.templateValues) {
+        try {
+          const values = JSON.parse(String(item.templateValues)) as Record<string, unknown>;
+          for (const [key, value] of Object.entries(values)) {
+            if (value != null && typeof value !== "object" && key !== "abVariant") row[key] = String(value);
+          }
+        } catch {
+          // ignore unreadable values
+        }
+      }
+      row.email = pickItem("toemail", "email", "recipient") || row.email || "";
+      if (row.email) rows.push(row);
+    }
+    if (!rows.length) {
+      setToast("This campaign's recipient list could not be read");
+      return;
+    }
+    const unique = new Map<string, RecipientRow>();
+    for (const row of rows) {
+      const key = row.email!.toLowerCase();
+      if (!unique.has(key)) {
+        const clean = Object.fromEntries(Object.entries(row).filter(([name]) => !["text", "html", "subject", "templateid", "custref", "toemail"].includes(name.toLowerCase())));
+        unique.set(key, clean);
+      }
+    }
+    loadSavedRecipients([...unique.values()], `${campaign.name}.jsonl`, `Reused: ${campaign.name}`);
+    if (firstSubject) {
+      setSubject(firstSubject);
+      setCampaignSubject(firstSubject);
+    }
+    if (firstTemplate) {
+      setCampaignDesign(firstTemplate);
+      setComposeDesign(firstTemplate);
+      setMailType("template");
+    } else if (firstHtml) {
+      setHtml(firstHtml);
+      setMailType("html");
+    } else if (firstText) {
+      setText(firstText);
+      setMailType("text");
+    }
+    setCampaignSettings({ ...campaignSettings, name: `${campaign.name} (copy)`, scheduleEnabled: false });
+    setCampaignKind("campaign");
+    setCampaignParent("");
+    setToast(`Loaded recipients and content from “${campaign.name}”. Review it before sending.`);
+  }
+
+  async function sendComposeList(selected: Template | undefined) {
+    const content =
+      mailType === "template" && selected
+        ? [selected.html, selected.text]
+        : mailType === "html"
+          ? [html, plainTextFromHtml(html)]
+          : [text];
+    const personalization = personalizationContext(content, subject);
+    if (!sendableRows.length) throw new Error("Every recipient in the list is on the suppression list.");
+    const options = campaignRequestOptions();
+    const built = buildCampaignCsv(applyAbVariants(sendableRows), {
+      recipientAttachmentColumn: activeAttachmentColumn,
+      copies,
+      subject,
+      html: mailType === "html" ? html : "",
+      text: mailType === "text" ? text : mailType === "html" ? plainTextFromHtml(html) : "",
+      templateId: mailType === "template" && selected ? selected.templateId : "",
+      fromName,
+      fromEmail,
+      replyTo,
+      includeFooter,
+      attachments: composeAttachments(),
+      ...personalization,
+    });
+    if (!built.count) throw new Error("The uploaded list has no email addresses.");
+    const res = await gateway("/panel/batches", {
+      headers: authHeaders(),
+      body: {
+        filename: `${(campaignFile || "compose-list").replace(/\.[^.]+$/, "")}.jsonl`,
+        format: "jsonl",
+        content: built.content,
+        ...options,
+      },
+    });
+    setCampaignRefresh((value) => value + 1);
+    setResult(res.data);
+    if (res.status !== 200) {
+      setToast((res.data as { error?: string })?.error ?? "Sending to the list failed");
+      return;
+    }
+    const batch = (res.data as { batch?: { accepted_rows?: number; failed_rows?: number; last_error?: string } })?.batch;
+    const accepted = batch?.accepted_rows ?? built.count;
+    const scheduledFor = (res.data as { scheduledAt?: string | null })?.scheduledAt;
+    setToast(
+      scheduledFor
+        ? `Campaign scheduled for ${new Date(scheduledFor).toLocaleString()} with ${built.count} ${built.count === 1 ? "email" : "emails"}`
+        : batch?.failed_rows
+          ? `Personalized list: ${accepted} accepted, ${batch.failed_rows} failed${batch.last_error ? ` · ${batch.last_error}` : ""}`
+          : `Campaign queued with ${built.count} ${built.count === 1 ? "email" : "emails"}. Follow its progress on the Campaigns page.`,
+    );
+    await refreshBatches();
+    await refreshMessages();
+    await refreshMe();
+    await refreshAnalytics();
+  }
+
   async function sendCompose() {
     await run(async () => {
       const stamp = Date.now();
+      const selected = templates.find((item) => item.templateId === composeDesign);
+      if (mailType === "template" && !selected) {
+        setToast("Choose a template before sending");
+        return;
+      }
+      if (campaignRows.some((row) => recipientEmail(row))) {
+        await sendComposeList(selected);
+        return;
+      }
       await sendRepeated(
         copies,
-        (copy, email) => ({
-          custRef: copies > 1 || recipient.includes(",") ? `${custRef}-${stamp}-${copy}-${email.replace(/[^a-zA-Z0-9]/g, "")}` : custRef,
-          fromEmail,
-          fromName,
-          replyTo,
-          recipient: email,
-          subject,
-          text: fillRecipient(text, email, templateName),
-          html: fillRecipient(html, email, templateName),
-          attachments: useAttachment ? [{ name: attachName, attachmentData: btoa(attachBody) }] : undefined,
-        }),
+        (copy, email) => {
+          const common = {
+            custRef: copies > 1 || recipient.includes(",") ? `${custRef}-${stamp}-${copy}-${email.replace(/[^a-zA-Z0-9]/g, "")}` : custRef,
+            fromEmail,
+            fromName,
+            replyTo,
+            recipient: email,
+            subject,
+            attachments: composeAttachments(),
+          };
+          const directValues = { name: templateName, email };
+          if (mailType === "template" && selected) {
+            const values: Record<string, string> = { name: templateName, email };
+            for (const key of templatePlaceholders(selected.html, selected.text)) {
+              values[key] =
+                templateValues[key] ??
+                (key === "email" ? email : key === "code" ? "123456" : key === "name" ? templateName : "");
+            }
+            if (templateValues.email !== undefined && templateValues.email !== recipient.split(/[,;\s]+/).map((item) => item.trim()).find(Boolean)) {
+              values.email = templateValues.email;
+            }
+            return {
+              ...common,
+              subject: applyPersonalization(subject, values),
+              fromName: applyPersonalization(fromName, values),
+              html: "",
+              text: "",
+              template: {
+                templateId: selected.templateId,
+                templateValues: values,
+                ...(templateGroupId.trim() ? { groupId: templateGroupId.trim() } : {}),
+              },
+            };
+          }
+          if (mailType === "text") {
+            return {
+              ...common,
+              subject: applyPersonalization(subject, directValues),
+              fromName: applyPersonalization(fromName, directValues),
+              text: fillRecipient(text, email, templateName),
+              html: "",
+            };
+          }
+          return {
+            ...common,
+            subject: applyPersonalization(subject, directValues),
+            fromName: applyPersonalization(fromName, directValues),
+            html: fillRecipient(html, email, templateName),
+            text: fillRecipient(plainTextFromHtml(html), email, templateName),
+          };
+        },
         includeFooter,
       );
       setCustRef(`client-${Date.now()}`);
@@ -344,12 +989,10 @@ export default function ClientDashboardPage() {
     const design = readDesign(template);
     setTemplateId(template.templateId);
     if (design?.subject) setSubject(design.subject);
-    else if (!design) setSubject(template.templateId);
     if (target === "compose") {
+      setMailType("template");
+      setTemplateGroupId(template.groupId ?? "");
       setComposeDesign(template.templateId);
-      const email = recipient.split(/[,;\s]+/)[0] || "{{email}}";
-      setHtml(fillRecipient(template.html, email, templateName));
-      setText(fillRecipient(template.text, email, templateName));
       if (design) setIncludeFooter(design.includeFooter);
       setTab("compose");
       setToast(`Loaded “${templateLabel(template)}” into Compose`);
@@ -361,6 +1004,10 @@ export default function ClientDashboardPage() {
     try {
       const parsed = await readRecipientFile(file);
       setCampaignFile(file.name);
+      setRecipientSource("");
+      setRecipientAttachmentColumn("");
+      setMappingOverrides({});
+      setPreviewIndex(0);
       if (parsed.format === "jsonl") {
         setCampaignJsonl(parsed.content ?? "");
         setCampaignRows([]);
@@ -401,14 +1048,25 @@ export default function ClientDashboardPage() {
       if (!campaignJsonl) {
         const design = templates.find((item) => item.templateId === campaignDesign);
         const designMeta = design ? readDesign(design) : null;
-        const built = buildCampaignCsv(campaignRows, {
+        const campaignSubjectText = campaignSubject || (design ? templateSubject(design) : subject);
+        const personalization = personalizationContext(
+          design ? [design.html, design.text] : mailType === "html" ? [html, plainTextFromHtml(html)] : [text],
+          campaignSubjectText,
+        );
+        if (!sendableRows.length) throw new Error("Every recipient in the list is on the suppression list.");
+        const built = buildCampaignCsv(applyAbVariants(sendableRows), {
+          recipientAttachmentColumn: activeAttachmentColumn,
           copies: campaignCopies,
-          subject: campaignSubject || (design ? templateSubject(design) : subject),
-          html: design ? "" : html,
-          text: design ? "" : text,
+          subject: campaignSubjectText,
+          html: design ? "" : mailType === "html" ? html : "",
+          text: design ? "" : mailType === "html" ? plainTextFromHtml(html) : text,
           templateId: design?.templateId ?? "",
           fromName,
+          fromEmail,
+          replyTo,
           includeFooter: designMeta?.includeFooter ?? includeFooter,
+          attachments: composeAttachments(),
+          ...personalization,
         });
         content = built.content;
         expected = built.count;
@@ -417,8 +1075,9 @@ export default function ClientDashboardPage() {
       if (!content.trim()) throw new Error("Import an Excel or CSV list first.");
       const res = await gateway("/panel/batches", {
         headers: authHeaders(),
-        body: { filename, format, content },
+        body: { filename, format, content, ...campaignRequestOptions() },
       });
+      setCampaignRefresh((value) => value + 1);
       setResult(res.data);
       if (res.status !== 200) {
         setToast((res.data as { error?: string })?.error ?? "Campaign upload failed");
@@ -426,10 +1085,13 @@ export default function ClientDashboardPage() {
       }
       const batch = (res.data as { batch?: { accepted_rows?: number; failed_rows?: number; last_error?: string } })?.batch;
       const accepted = batch?.accepted_rows ?? expected;
+      const scheduledFor = (res.data as { scheduledAt?: string | null })?.scheduledAt;
       setToast(
-        batch?.failed_rows
-          ? `Campaign: ${accepted} accepted, ${batch.failed_rows} failed${batch.last_error ? ` · ${batch.last_error}` : ""}`
-          : `Campaign sent ${accepted} ${accepted === 1 ? "email" : "emails"}`,
+        scheduledFor
+          ? `Campaign scheduled for ${new Date(scheduledFor).toLocaleString()}`
+          : batch?.failed_rows
+            ? `Campaign: ${accepted} accepted, ${batch.failed_rows} failed${batch.last_error ? ` · ${batch.last_error}` : ""}`
+            : "Campaign queued. Follow its progress below.",
       );
       await refreshBatches();
       await refreshMessages();
@@ -437,10 +1099,35 @@ export default function ClientDashboardPage() {
     });
   }
 
+  const campaignTemplate = templates.find((item) => item.templateId === campaignDesign);
+  const campaignSubjectFallback = campaignTemplate ? templateSubject(campaignTemplate) : subject;
+  const campaignContent =
+    campaignTemplate
+      ? `${campaignTemplate.html}\n${campaignTemplate.text}`
+      : mailType === "html"
+        ? html
+        : text;
+  const campaignVariables = findVariables(campaignSubject || campaignSubjectFallback, fromName, campaignContent);
+  const campaignColumns = listColumns(campaignRows);
+  const campaignColumnVariables = columnsAsVariables(campaignColumns);
+  const campaignMappingKeys = [...campaignVariables];
+  for (const item of campaignColumnVariables) {
+    if (!campaignMappingKeys.some((variable) => variable.toLowerCase() === item.key.toLowerCase())) campaignMappingKeys.push(item.key);
+  }
+  const campaignMapping = resolveMapping(campaignMappingKeys, campaignColumns, mappingOverrides);
+  const campaignPreviewRows = campaignRows.filter((row) => recipientEmail(row));
+  const campaignPreviewRow = campaignPreviewRows[Math.min(previewIndex, Math.max(0, campaignPreviewRows.length - 1))];
+  const campaignPreviewValues = campaignPreviewRow
+    ? valuesForRow(campaignPreviewRow, campaignMappingKeys, campaignMapping, campaignColumnVariables)
+    : {};
+
   const num = (key: string) => Number(analytics?.[key] ?? 0);
   const sent = num("sent");
   const delivered = num("messages") ? Math.round((num("deliveryRate") / 100) * num("messages")) : sent;
-  const weekSeries = useMemo(() => dayCounts(messages, 8), [messages]);
+  const weekSeries = useMemo(
+    () => (analytics?.daily?.length ? analytics.daily.slice(-8).map((point) => point.total) : dayCounts(messages, 8)),
+    [messages, analytics],
+  );
   const last3 = weekSeries.slice(-3);
   const mid = Math.max(1, Math.floor(messages.length / 2));
   const newer = messages.slice(0, mid);
@@ -464,7 +1151,7 @@ export default function ClientDashboardPage() {
     Math.min(100, num("deliveryRate") * 0.55 + num("openRate") * 0.35 + Math.min(num("clickRate"), 20) * 0.5),
   );
 
-  if (!loggedIn) {
+  if (!loggedIn || !profile) {
     return (
       <div className="cb relative isolate min-h-screen overflow-hidden" data-theme={theme} data-palette="mono">
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
@@ -534,6 +1221,9 @@ export default function ClientDashboardPage() {
             </DockBtn>
             <DockBtn label="Consent" current={tab === "consent"} onClick={() => setTab("consent")}>
               <ShieldCheck size={18} />
+            </DockBtn>
+            <DockBtn label="Contacts" current={tab === "contacts"} onClick={() => setTab("contacts")}>
+              <Users size={18} />
             </DockBtn>
             <span className="mx-1 my-2.5 w-px bg-white/15 lg:mx-2.5 lg:my-1 lg:h-px lg:w-auto" aria-hidden="true" />
             <DockBtn label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
@@ -666,137 +1356,109 @@ export default function ClientDashboardPage() {
                       </button>
                     </section>
                   </div>
-                  <section className="cb-pane overflow-hidden" aria-label="Recent messages">
-                    <header className="flex items-center justify-between px-5 py-4">
-                      <h2 className="text-[15px] font-semibold">Recent messages</h2>
-                      <button type="button" className="cb-btn" onClick={() => void run(refreshMessages)}>
-                        Refresh
-                      </button>
-                    </header>
-                    <MessageTable
-                      messages={messages}
-                      onPick={(id) => {
-                        setLookupId(id);
-                        setTab("delivery");
-                      }}
-                    />
-                  </section>
+                  <DashboardInsights analytics={analytics} />
+                  <RecentMessages
+                    messages={messages}
+                    busy={busy}
+                    onRefresh={() => void run(refreshMessages)}
+                    onPick={(id) => {
+                      setLookupId(id);
+                      setTab("delivery");
+                    }}
+                  />
                 </>
               )}
 
               {tab === "compose" && (
-                <Pane title="Compose email">
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <Field label="From">
-                      <select className="cb-input" value={fromEmail} onChange={(e) => setFromEmail(e.target.value)}>
-                        {profile.fromAddresses.map((email) => (
-                          <option key={email} value={email}>
-                            {email}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Reply-To">
-                      <select className="cb-input" value={replyTo} onChange={(e) => setReplyTo(e.target.value)}>
-                        {profile.replyTo.map((email) => (
-                          <option key={email} value={email}>
-                            {email}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="From name">
-                      <input className="cb-input" value={fromName} onChange={(e) => setFromName(e.target.value)} />
-                    </Field>
-                    <Field label="Recipient. Separate several addresses with commas.">
-                      <input className="cb-input" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="customer@example.com" />
-                    </Field>
-                    <Field label="Saved design">
-                      <select
-                        className="cb-input"
-                        value={composeDesign}
-                        onChange={(e) => {
-                          const selected = templates.find((item) => item.templateId === e.target.value);
-                          if (selected) applyDesign(selected, "compose");
-                          else setComposeDesign("");
-                        }}
-                      >
-                        <option value="">Write your own message</option>
-                        {templates.map((item) => (
-                          <option key={item.templateId} value={item.templateId}>
-                            {templateLabel(item)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Subject">
-                      <input className="cb-input" value={subject} onChange={(e) => setSubject(e.target.value)} />
-                    </Field>
-                    <Field label={`Send the same email this many times (1–${MAX_COPIES})`}>
-                      <input
-                        className="cb-input"
-                        type="number"
-                        min={1}
-                        max={MAX_COPIES}
-                        value={copies}
-                        onChange={(e) => setCopies(clampCopies(e.target.value))}
-                      />
-                    </Field>
-                    <Field label="Customer ref">
-                      <input className="cb-input" value={custRef} onChange={(e) => setCustRef(e.target.value)} />
-                    </Field>
-                    <Field label="Include footer">
-                      <select className="cb-input" value={includeFooter} onChange={(e) => setIncludeFooter(e.target.value)}>
-                        <option value="yes">yes</option>
-                        <option value="no">no</option>
-                      </select>
-                    </Field>
-                  </div>
-                  <div className="mt-3 grid gap-3">
-                    <Field label="Text body">
-                      <textarea className="cb-input min-h-24" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
-                    </Field>
-                    <Field label="HTML body">
-                      <textarea className="cb-input min-h-24" rows={3} value={html} onChange={(e) => setHtml(e.target.value)} />
-                    </Field>
-                  </div>
-                  <label className="mt-3 flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={useAttachment} onChange={(e) => setUseAttachment(e.target.checked)} />
-                    Attach a small text file
-                  </label>
-                  {useAttachment && (
-                    <div className="mt-3 grid gap-3 md:grid-cols-2">
-                      <Field label="Attachment name">
-                        <input className="cb-input" value={attachName} onChange={(e) => setAttachName(e.target.value)} />
-                      </Field>
-                      <Field label="Attachment text">
-                        <input className="cb-input" value={attachBody} onChange={(e) => setAttachBody(e.target.value)} />
-                      </Field>
+                <ComposePanel
+                  fromAddresses={profile.fromAddresses}
+                  replyAddresses={profile.replyTo}
+                  fromEmail={fromEmail}
+                  setFromEmail={setFromEmail}
+                  replyTo={replyTo}
+                  setReplyTo={setReplyTo}
+                  fromName={fromName}
+                  setFromName={setFromName}
+                  recipient={recipient}
+                  setRecipient={setRecipient}
+                  subject={subject}
+                  setSubject={setSubject}
+                  text={text}
+                  setText={setText}
+                  html={html}
+                  setHtml={setHtml}
+                  includeFooter={includeFooter}
+                  setIncludeFooter={setIncludeFooter}
+                  copies={copies}
+                  setCopies={setCopies}
+                  designs={templates.map((item) => ({
+                    templateId: item.templateId,
+                    label: templateLabel(item),
+                    html: item.html,
+                    text: item.text,
+                    groupId: item.groupId,
+                    subject: templateSubject(item),
+                  }))}
+                  selectedDesign={composeDesign}
+                  onSelectDesign={(id) => {
+                    const selected = templates.find((item) => item.templateId === id);
+                    if (selected) applyDesign(selected, "compose");
+                    else setComposeDesign("");
+                  }}
+                  mailType={mailType}
+                  setMailType={setMailType}
+                  templateValues={templateValues}
+                  setTemplateValues={setTemplateValues}
+                  templateGroupId={templateGroupId}
+                  setTemplateGroupId={setTemplateGroupId}
+                  listRows={campaignRows}
+                  listFile={campaignFile}
+                  listError={campaignError}
+                  onLoadList={(file) => void importCampaignFile(file)}
+                  onClearList={() => {
+                    setCampaignRows([]);
+                    setCampaignFile("");
+                    setCampaignError("");
+                    setRecipientSource("");
+                    setMappingOverrides({});
+                    setPreviewIndex(0);
+                  }}
+                  mappingOverrides={mappingOverrides}
+                  onMappingChange={(variable, column) =>
+                    setMappingOverrides((current) => ({ ...current, [variable]: column }))
+                  }
+                  customVariables={customVariables}
+                  onAddCustomVariable={(name) =>
+                    setCustomVariables((current) => (current.includes(name) ? current : [...current, name]))
+                  }
+                  previewIndex={previewIndex}
+                  onPreviewIndexChange={setPreviewIndex}
+                  onCreateDesign={() => setTab("template")}
+                  onImportList={() => setTab("campaigns")}
+                  files={uploadedFiles}
+                  uploadError={uploadError}
+                  onAddFiles={(files, fromFolder) => void addLocalFiles(files, fromFolder)}
+                  onRemoveFile={(id) => setUploadedFiles((current) => current.filter((item) => item.id !== id))}
+                  onRemoveAllFiles={() => {
+                    setUploadedFiles([]);
+                    setUploadError("");
+                  }}
+                  busy={busy}
+                  onSend={() => void sendCompose()}
+                  recipientSources={
+                    <div className="grid gap-4">
+                      {recipientSourcesPanel()}
+                      {campaignRows.length > 0 && listQualityPanel("compose")}
+                      {campaignRows.length > 0 && campaignOptionsPanel("compose")}
                     </div>
-                  )}
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <Button variant="ink" disabled={busy || !recipient} onClick={() => void sendCompose()}>
-                      {busy ? "Sending..." : clampCopies(copies) > 1 ? `Send ${clampCopies(copies)} times` : "Send email"}
-                    </Button>
-                    <Button onClick={() => setTab("template")}>Create or edit designs</Button>
-                    <Button onClick={() => setTab("campaigns")}>Import an Excel list</Button>
-                  </div>
-                  {html.trim().startsWith("<") || html.includes("<table") ? (
-                    <div className="mt-4">
-                      <p className="mb-2 text-sm font-semibold">Preview</p>
-                      <iframe
-                        title="Compose preview"
-                        sandbox=""
-                        srcDoc={fillRecipient(html, recipient.split(/[,;\s]+/)[0] || "customer@example.com", templateName)}
-                        className="h-[520px] w-full rounded-2xl border border-[var(--cb-line)] bg-white"
-                      />
-                    </div>
-                  ) : null}
-                </Pane>
+                  }
+                  previewRecipient="customer@example.com"
+                  previewHtml={previewHtml(fillRecipient(html, recipient.split(/[,;\s]+/)[0] || "customer@example.com", templateName))}
+                  footerText="You received this email from an authorized sender."
+                />
               )}
 
               {tab === "template" && (
-                <>
                 <MailDesigner
                   token={token}
                   templates={templates}
@@ -806,67 +1468,8 @@ export default function ClientDashboardPage() {
                   }}
                   onUse={(template) => applyDesign(template, "compose")}
                   notify={setToast}
+                  listRows={campaignRows}
                 />
-                <Pane title="Send a saved design">
-                  <Button className="mb-3" onClick={() => void run(refreshTemplates)}>
-                    Refresh templates
-                  </Button>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <Field label="Template">
-                      <select
-                        className="cb-input"
-                        value={templateId}
-                        onChange={(e) => {
-                          setTemplateId(e.target.value);
-                          const selected = templates.find((item) => item.templateId === e.target.value);
-                          if (selected && readDesign(selected)) setSubject(templateSubject(selected));
-                        }}
-                      >
-                        {templates.map((item) => (
-                          <option key={item.templateId} value={item.templateId}>
-                            {templateLabel(item)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Placeholder name">
-                      <input className="cb-input" value={templateName} onChange={(e) => setTemplateName(e.target.value)} />
-                    </Field>
-                    <Field label="Recipient. Separate several addresses with commas.">
-                      <input className="cb-input" value={recipient} onChange={(e) => setRecipient(e.target.value)} />
-                    </Field>
-                    <Field label="Subject">
-                      <input className="cb-input" value={subject} onChange={(e) => setSubject(e.target.value)} />
-                    </Field>
-                    <Field label={`Send the same email this many times (1–${MAX_COPIES})`}>
-                      <input
-                        className="cb-input"
-                        type="number"
-                        min={1}
-                        max={MAX_COPIES}
-                        value={templateCopies}
-                        onChange={(e) => setTemplateCopies(clampCopies(e.target.value))}
-                      />
-                    </Field>
-                  </div>
-                  {templates.find((item) => item.templateId === templateId) && (
-                    <iframe
-                      title="Selected design preview"
-                      sandbox=""
-                      srcDoc={(
-                        templates.find((item) => item.templateId === templateId)?.html ||
-                        `<pre>${templates.find((item) => item.templateId === templateId)?.text ?? ""}</pre>`
-                      )
-                        .replaceAll("{{name}}", templateName)
-                        .replaceAll("{{email}}", recipient || "customer@example.com")}
-                      className="mt-3 h-[480px] w-full rounded-2xl border border-[var(--cb-line)] bg-white"
-                    />
-                  )}
-                  <Button variant="ink" className="mt-4" disabled={busy || !templateId || !recipient} onClick={() => void sendTemplate()}>
-                    {clampCopies(templateCopies) > 1 ? `Send design ${clampCopies(templateCopies)} times` : "Send template email"}
-                  </Button>
-                </Pane>
-                </>
               )}
 
               {tab === "delivery" && (
@@ -902,9 +1505,12 @@ export default function ClientDashboardPage() {
                       </Button>
                     </div>
                   </Pane>
-                  <Pane title="Recent messages">
-                    <MessageTable messages={messages} onPick={setLookupId} />
-                  </Pane>
+                  <RecentMessages
+                    messages={messages}
+                    busy={busy}
+                    onRefresh={() => void run(refreshMessages)}
+                    onPick={setLookupId}
+                  />
                   {messageDetail && (
                     <Pane title="Message detail">
                       <pre className="cb-result">{JSON.stringify(messageDetail, null, 2)}</pre>
@@ -917,9 +1523,10 @@ export default function ClientDashboardPage() {
                 <>
                   <Pane title="Import an Excel recipient list">
                     <p className="cb-muted mb-3 text-sm">
-                      Upload an Excel (.xlsx) or CSV file. Use a column named <code>email</code> or <code>toEmail</code>. Optional columns:{" "}
-                      <code>name</code>, <code>subject</code>, <code>text</code>, <code>templateId</code>, and <code>copies</code> to set how many
-                      times that person receives the email.
+                      Upload an Excel (.xlsx) or CSV file. Use a column named <code>email</code> or <code>toEmail</code>. Every other column,
+                      such as <code>name</code>, <code>company name</code>, and <code>price</code>, becomes a variable you can place in the
+                      subject, message, and templates. Optional columns: <code>subject</code>, <code>text</code>, <code>templateId</code>, and{" "}
+                      <code>copies</code> to set how many times that person receives the email.
                     </p>
                     <div className="flex flex-wrap items-center gap-3">
                       <label className="cb-btn cb-btn-ink cursor-pointer">
@@ -985,28 +1592,54 @@ export default function ClientDashboardPage() {
                       </Field>
                     </div>
 
-                    {campaignRows.length > 0 && (
-                      <div className="cb-scroll mt-4 max-h-72 overflow-auto rounded-2xl border border-[var(--cb-line)]">
-                        <table className="w-full border-collapse text-[13.5px]">
-                          <thead>
-                            <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
-                              <th className="px-4 py-2 font-semibold">#</th>
-                              <th className="px-4 py-2 font-semibold">Email</th>
-                              <th className="px-4 py-2 font-semibold">Name</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {campaignRows.slice(0, 200).map((row, index) => (
-                              <tr key={index} className="border-t border-[var(--cb-line)]">
-                                <td className="cb-muted px-4 py-2">{index + 1}</td>
-                                <td className="px-4 py-2 font-semibold">{recipientEmail(row) || "—"}</td>
-                                <td className="cb-muted px-4 py-2">{recipientName(row)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
+                    <div className="mt-4">
+                      <PersonalizationPanel
+                        rows={campaignRows}
+                        fileName={campaignFile}
+                        error={campaignError}
+                        onLoad={(file) => void importCampaignFile(file)}
+                        onClear={() => {
+                          setCampaignRows([]);
+                          setCampaignFile("");
+                          setCampaignError("");
+                          setMappingOverrides({});
+                          setPreviewIndex(0);
+                        }}
+                        variables={campaignVariables}
+                        mapping={campaignMapping}
+                        onMappingChange={(variable, column) =>
+                          setMappingOverrides((current) => ({ ...current, [variable]: column }))
+                        }
+                        customVariables={customVariables}
+                        onAddCustomVariable={(name) =>
+                          setCustomVariables((current) => (current.includes(name) ? current : [...current, name]))
+                        }
+                        onInsert={(token) => {
+                          if (campaignInsertTarget === "subject") {
+                            setCampaignSubject((current) => `${current || campaignSubjectFallback}${token}`);
+                          } else if (campaignInsertTarget === "fromName") {
+                            setFromName((current) => `${current}${token}`);
+                          } else if (campaignTemplate) {
+                            setCampaignSubject((current) => `${current || campaignSubjectFallback}${token}`);
+                          } else if (mailType === "html") {
+                            setHtml((current) => `${current}${token}`);
+                          } else {
+                            setText((current) => `${current}${token}`);
+                          }
+                        }}
+                        insertTarget={campaignInsertTarget}
+                        onInsertTargetChange={setCampaignInsertTarget}
+                        previewIndex={previewIndex}
+                        onPreviewIndexChange={setPreviewIndex}
+                        previewValues={campaignPreviewValues}
+                        showFromName
+                      />
+                    </div>
+                    <div className="mt-4 grid gap-4">
+                      {recipientSourcesPanel()}
+                      {campaignRows.length > 0 && listQualityPanel("campaign")}
+                      {campaignOptionsPanel("campaign")}
+                    </div>
                     {campaignRows.length > 0 && (
                       <p className="cb-muted mt-2 text-sm">
                         {campaignRows.filter((row) => recipientEmail(row)).length} recipients
@@ -1047,171 +1680,146 @@ export default function ClientDashboardPage() {
                       </Button>
                     </div>
                   </Pane>
-                  <Pane title="Your batches">
-                    <div className="space-y-2">
-                      {batches.map((batch) => (
-                        <pre key={String(batch.id)} className="cb-result">
-                          {JSON.stringify(batch, null, 2)}
-                        </pre>
-                      ))}
-                      {batches.length === 0 && <p className="cb-muted text-sm">No batches yet.</p>}
-                    </div>
-                  </Pane>
+                  <CampaignProgress
+                    token={token}
+                    refreshKey={campaignRefresh}
+                    notify={setToast}
+                    onFollowUp={(recipients, campaign) => {
+                      loadSavedRecipients(recipients, `follow-up-${campaign.name}.jsonl`, `Follow-up: ${campaign.name}`);
+                      setCampaignKind("followup");
+                      setCampaignParent(campaign.id);
+                      setCampaignSettings({
+                        ...defaultCampaignSettings,
+                        name: `Follow-up: ${campaign.name}`,
+                      });
+                      const base = campaignSubject || subject;
+                      setCampaignSubject(base.toLowerCase().startsWith("reminder") ? base : `Reminder: ${base}`);
+                      setToast(`${recipients.length} recipients who did not open “${campaign.name}” are loaded. Write the follow-up message, then send.`);
+                    }}
+                    onReuse={reuseCampaignContent}
+                  />
                 </>
               )}
 
+              {tab === "contacts" && (
+                <ContactsPanel
+                  token={token}
+                  section={contactsSection}
+                  notify={setToast}
+                  pendingSave={pendingListSave}
+                  onPendingSaveHandled={() => setPendingListSave(null)}
+                  onUseList={(rows, name, segmentName) => {
+                    loadSavedRecipients(rows, `${name}.csv`, segmentName ? `${name} · ${segmentName}` : name);
+                    setTab("compose");
+                    setToast(segmentName ? `Loaded “${segmentName}” from ${name}` : `Loaded saved list “${name}”`);
+                  }}
+                />
+              )}
+
               {tab === "tracking" && (
-                <Pane title="Tracking links">
-                  <p className="cb-muted mb-3 text-sm">Load a message to see open, click, and unsubscribe URLs.</p>
-                  <div className="flex flex-wrap gap-2">
-                    <input className="cb-input min-w-72 flex-1" value={lookupId} onChange={(e) => setLookupId(e.target.value)} placeholder="messageId" />
-                    <Button
-                      variant="ink"
-                      onClick={() =>
-                        void run(async () => {
-                          const res = await gateway(`/panel/messages/${lookupId}`, { headers: authHeaders() });
-                          setMessageDetail((res.data ?? null) as Record<string, unknown> | null);
-                          setResult(res.data);
-                        })
-                      }
-                    >
-                      Load tracking
-                    </Button>
-                  </div>
-                  <div className="mt-4 space-y-2">
-                    {(((messageDetail?.tracking as Record<string, unknown>[]) ?? []) as Record<string, unknown>[]).map((item) => (
-                      <div key={String(item.token)} className="cb-well rounded-2xl p-3 text-sm">
-                        <div className="font-semibold">
-                          {String(item.kind)} · {String(item.to_email)}
-                        </div>
-                        <a className="break-all font-semibold underline" href={String(item.url)} target="_blank" rel="noreferrer">
-                          {String(item.url)}
-                        </a>
-                      </div>
-                    ))}
-                  </div>
-                </Pane>
+                <TrackingPanel
+                  token={token}
+                  messages={messages}
+                  opens={num("opens")}
+                  clicks={num("clicks")}
+                  unsubscribes={num("unsubscribes")}
+                  initialMessageId={lookupId}
+                />
               )}
 
               {tab === "webhooks" && (
-                <Pane title="Delivery webhook">
-                  <p className="cb-muted mb-3 text-sm">When reporting is webhook, DLR and engagement events POST here.</p>
-                  <Field label="Webhook URL">
-                    <input className="cb-input" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} />
-                  </Field>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      variant="ink"
-                      onClick={() =>
-                        void run(async () => {
-                          const res = await gateway("/panel/webhook", {
-                            headers: authHeaders(),
-                            method: "PUT",
-                            body: { url: webhookUrl, format: "json" },
-                          });
-                          setResult(res.data);
-                          setProfile(res.data as Profile);
-                          setToast("Webhook saved");
-                        })
+                <WebhooksPanel
+                  url={webhookUrl}
+                  setUrl={setWebhookUrl}
+                  format={webhookFormat}
+                  setFormat={setWebhookFormat}
+                  reporting={profile.reporting}
+                  busy={busy}
+                  onSave={() =>
+                    void run(async () => {
+                      const res = await gateway("/panel/webhook", {
+                        headers: authHeaders(),
+                        method: "PUT",
+                        body: { url: webhookUrl, format: webhookFormat },
+                      });
+                      setResult(res.data);
+                      if (res.status !== 200 || (res.data as { ok?: boolean })?.ok === false) {
+                        setToast((res.data as { error?: string })?.error ?? "Could not save the webhook");
+                        return;
                       }
-                    >
-                      Save webhook
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        void run(async () => {
-                          const res = await gateway("/demo/webhook");
-                          setResult(res.data);
-                        })
-                      }
-                    >
-                      View demo events
-                    </Button>
-                  </div>
-                </Pane>
+                      await refreshMe();
+                      setToast("Webhook saved");
+                    })
+                  }
+                />
               )}
 
               {tab === "consent" && (
-                <Pane title="Promotional consent">
-                  <p className="cb-muted mb-3 text-sm">Required when your traffic type is promotional.</p>
-                  <Field label="Email">
-                    <input className="cb-input" value={consentEmail} onChange={(e) => setConsentEmail(e.target.value)} placeholder="user@example.com" />
-                  </Field>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      variant="ink"
-                      onClick={() =>
-                        void run(async () => {
-                          const res = await gateway("/panel/consent", {
-                            headers: authHeaders(),
-                            body: { email: consentEmail, mode: "single" },
-                          });
-                          setResult(res.data);
-                          await refreshConsent();
-                          setToast("Consent saved");
-                        })
+                <ConsentPanel
+                  email={consentEmail}
+                  setEmail={setConsentEmail}
+                  list={consentList}
+                  trafficType={profile.trafficType}
+                  busy={busy}
+                  confirmUrl={consentConfirmUrl}
+                  onSingle={() =>
+                    void run(async () => {
+                      const res = await gateway("/panel/consent", {
+                        headers: authHeaders(),
+                        body: { email: consentEmail, mode: "single" },
+                      });
+                      setResult(res.data);
+                      if ((res.data as { ok?: boolean })?.ok === false) {
+                        setToast((res.data as { error?: string })?.error ?? "Could not save consent");
+                        return;
                       }
-                    >
-                      Add consent
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        void run(async () => {
-                          const res = await gateway("/panel/consent", {
-                            headers: authHeaders(),
-                            body: { email: consentEmail, mode: "double" },
-                          });
-                          setResult(res.data);
-                          setToast((res.data as { confirmUrl?: string })?.confirmUrl ?? "Double opt-in started");
-                        })
+                      setConsentConfirmUrl("");
+                      await refreshConsent();
+                      setToast(`Consent saved for ${consentEmail.trim()}`);
+                      setConsentEmail("");
+                    })
+                  }
+                  onDouble={() =>
+                    void run(async () => {
+                      const res = await gateway("/panel/consent", {
+                        headers: authHeaders(),
+                        body: { email: consentEmail, mode: "double" },
+                      });
+                      setResult(res.data);
+                      const data = res.data as { ok?: boolean; error?: string; confirmUrl?: string };
+                      if (data?.ok === false) {
+                        setToast(data.error ?? "Could not start double opt-in");
+                        return;
                       }
-                    >
-                      Start double opt-in
-                    </Button>
-                    <Button variant="ghost" onClick={() => void run(refreshConsent)}>
-                      Refresh list
-                    </Button>
-                  </div>
-                  <div className="mt-4 space-y-2">
-                    {consentList.map((item) => (
-                      <pre key={String(item.email)} className="cb-result">
-                        {JSON.stringify(item, null, 2)}
-                      </pre>
-                    ))}
-                  </div>
-                </Pane>
+                      setConsentConfirmUrl(data?.confirmUrl ?? "");
+                      setToast(`Confirmation requested for ${consentEmail.trim()}`);
+                    })
+                  }
+                  onRefresh={() => void run(refreshConsent)}
+                />
               )}
 
               {tab === "analytics" && (
-                <Pane title="Analytics">
-                  <Button variant="ink" onClick={() => void run(refreshAnalytics)}>
-                    <BarChart3 size={16} /> Refresh analytics
-                  </Button>
-                  {analytics && (
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-4">
-                      {[
-                        ["Messages", analytics.messages],
-                        ["Sent", analytics.sent],
-                        ["Delivery rate", `${analytics.deliveryRate ?? 0}%`],
-                        ["Open rate", `${analytics.openRate ?? 0}%`],
-                        ["Click rate", `${analytics.clickRate ?? 0}%`],
-                        ["Opens", analytics.opens],
-                        ["Clicks", analytics.clicks],
-                        ["Avg latency", `${analytics.avgLatencyMs ?? 0} ms`],
-                      ].map(([label, value]) => (
-                        <div key={String(label)} className="cb-well rounded-[18px] p-3">
-                          <div className="cb-muted text-xs font-semibold">{String(label)}</div>
-                          <div className="mt-1 text-lg font-semibold">{String(value ?? 0)}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </Pane>
+                <AnalyticsInsights
+                  analytics={analytics}
+                  credits={profile.credits}
+                  busy={busy}
+                  onRefresh={() => void run(refreshAnalytics)}
+                />
               )}
 
-              <Pane title="Last response">
-                <pre className="cb-result">{busy ? "Working..." : resultText}</pre>
-              </Pane>
+              {tab !== "compose" &&
+                tab !== "template" &&
+                tab !== "analytics" &&
+                tab !== "dashboard" &&
+                tab !== "tracking" &&
+                tab !== "contacts" &&
+                tab !== "webhooks" &&
+                tab !== "consent" && (
+                <Pane title="Last response">
+                  <pre className="cb-result">{busy ? "Working..." : resultText}</pre>
+                </Pane>
+              )}
             </motion.div>
           </AnimatePresence>
         </main>
@@ -1529,46 +2137,5 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <span className="cb-muted text-[12.5px] font-semibold">{label}</span>
       {children}
     </label>
-  );
-}
-
-function MessageTable({ messages, onPick }: { messages: Record<string, unknown>[]; onPick: (id: string) => void }) {
-  if (!messages.length) {
-    return <p className="cb-muted px-5 pb-6 text-sm">No messages yet. Send one from Compose.</p>;
-  }
-  return (
-    <div className="cb-scroll overflow-x-auto">
-      <table className="w-full border-collapse text-[13.5px]">
-        <thead>
-          <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
-            <th className="px-5 py-2.5 font-semibold">Message ID</th>
-            <th className="px-3.5 py-2.5 font-semibold">Ref</th>
-            <th className="px-3.5 py-2.5 font-semibold">Status</th>
-            <th className="px-5 py-2.5 font-semibold">Created</th>
-          </tr>
-        </thead>
-        <tbody>
-          {messages.map((row) => (
-            <tr
-              key={String(row.message_id)}
-              tabIndex={0}
-              className="cb-row cursor-pointer border-t border-[var(--cb-line)]"
-              onClick={() => onPick(String(row.message_id))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onPick(String(row.message_id));
-                }
-              }}
-            >
-              <td className="px-5 py-3 font-semibold">{String(row.message_id)}</td>
-              <td className="cb-muted px-3.5 py-3">{String(row.cust_ref)}</td>
-              <td className="px-3.5 py-3">{String(row.status)}</td>
-              <td className="cb-muted px-5 py-3">{String(row.created_at)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
