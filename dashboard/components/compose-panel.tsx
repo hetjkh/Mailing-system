@@ -628,15 +628,40 @@ export function ComposePanel(props: ComposePanelProps) {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-xs font-semibold">Email body format</span>
-              <div className="inline-flex rounded-full bg-[var(--cb-well)] p-0.5">
+            <div className="grid gap-2.5 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-3.5 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div className="grid gap-1">
+                <label htmlFor="excel-template-select" className="text-xs font-semibold">
+                  Use a saved template (optional)
+                </label>
+                <select
+                  id="excel-template-select"
+                  className="cb-input h-9 text-xs"
+                  value={props.mailType === "template" ? props.selectedDesign : ""}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (id) {
+                      props.onSelectDesign(id);
+                      props.setMailType("template");
+                    } else {
+                      props.setMailType("text");
+                    }
+                  }}
+                >
+                  <option value="">Custom message (no template)</option>
+                  {props.designs.map((design) => (
+                    <option key={design.templateId} value={design.templateId}>
+                      {design.label} ({design.templateId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="inline-flex h-9 items-center rounded-full bg-[var(--cb-well)] p-0.5">
                 {MAIL_TYPES.map((type) => (
                   <button
                     key={type.id}
                     type="button"
                     onClick={() => props.setMailType(type.id)}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
                       props.mailType === type.id ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "cb-muted"
                     }`}
                   >
