@@ -1559,52 +1559,145 @@ export default function ClientDashboardPage() {
                 />
               )}
 
-              {tab === "delivery" && (
-                <>
-                  <Pane title="Check delivery">
-                    <div className="flex flex-wrap gap-2">
-                      <input className="cb-input min-w-72 flex-1" value={lookupId} onChange={(e) => setLookupId(e.target.value)} placeholder="messageId" />
-                      <Button
-                        variant="ink"
-                        onClick={() =>
-                          void run(async () => {
-                            const res = await gateway("/panel/dlr", { headers: authHeaders(), body: { messageId: lookupId } });
-                            setResult(res.data);
-                            setToast((res.data as { deliveryStatus?: string })?.deliveryStatus ?? "Loaded");
-                          })
-                        }
-                      >
-                        Get DLR
-                      </Button>
-                      <Button
-                        onClick={() =>
-                          void run(async () => {
-                            const res = await gateway(`/panel/messages/${lookupId}`, { headers: authHeaders() });
-                            setMessageDetail((res.data ?? null) as Record<string, unknown> | null);
-                            setResult(res.data);
-                          })
-                        }
-                      >
-                        Full detail
-                      </Button>
-                      <Button variant="ghost" onClick={() => void run(refreshMessages)}>
-                        Refresh list
-                      </Button>
+              {tab === "delivery" && (() => {
+                const statusOf = (m: Record<string, unknown>) => String(m.deliveryStatus ?? m.status ?? "").toLowerCase();
+                const deliveredCount = messages.filter((m) => ["delivered", "sent", "ok"].includes(statusOf(m))).length;
+                const queuedCount = messages.filter((m) => ["queued", "pending", "accepted", "processing", "retrying"].includes(statusOf(m))).length;
+                const failedCount = messages.filter((m) => ["failed", "bounced", "suppressed", "rejected", "error"].includes(statusOf(m))).length;
+                const detailStatus = String(messageDetail?.deliveryStatus ?? messageDetail?.status ?? "");
+
+                return (
+                  <>
+                    <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                      <Kpi tone="sky" label="Recent Activity" value={messages.length} more="Refresh list" onMore={() => void run(refreshMessages)}>
+                        <Mail size={16} />
+                      </Kpi>
+                      <Kpi tone="mint" label="Delivered" value={deliveredCount} more="Delivery rate" onMore={() => setTab("analytics")}>
+                        <Check size={16} />
+                      </Kpi>
+                      <Kpi tone="lemon" label="In Queue" value={queuedCount} more="Send email" onMore={() => setTab("compose")}>
+                        <Send size={16} />
+                      </Kpi>
+                      <Kpi tone="coral" label="Failed / Bounced" value={failedCount} more="Check webhooks" onMore={() => setTab("webhooks")}>
+                        <ShieldCheck size={16} />
+                      </Kpi>
                     </div>
-                  </Pane>
-                  <RecentMessages
-                    messages={messages}
-                    busy={busy}
-                    onRefresh={() => void run(refreshMessages)}
-                    onPick={setLookupId}
-                  />
-                  {messageDetail && (
-                    <Pane title="Message detail">
-                      <pre className="cb-result">{JSON.stringify(messageDetail, null, 2)}</pre>
+
+                    <Pane title="Message Inspector">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <p className="cb-muted text-sm">
+                          Enter a <code>messageId</code> or click any row below to inspect its live delivery report and SMTP status.
+                        </p>
+                        <Button variant="ghost" onClick={() => void run(refreshMessages)}>
+                          Refresh list
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          className="cb-input min-w-72 flex-1"
+                          value={lookupId}
+                          onChange={(e) => setLookupId(e.target.value)}
+                          placeholder="Paste messageId (e.g. 179842381372939868)"
+                        />
+                        <Button
+                          variant="ink"
+                          disabled={!lookupId.trim() || busy}
+                          onClick={() =>
+                            void run(async () => {
+                              const res = await gateway("/panel/dlr", { headers: authHeaders(), body: { messageId: lookupId } });
+                              setMessageDetail((res.data ?? null) as Record<string, unknown> | null);
+                              setToast((res.data as { deliveryStatus?: string })?.deliveryStatus ?? "DLR loaded");
+                            })
+                          }
+                        >
+                          Get DLR
+                        </Button>
+                        <Button
+                          disabled={!lookupId.trim() || busy}
+                          onClick={() =>
+                            void run(async () => {
+                              const res = await gateway(`/panel/messages/${lookupId}`, { headers: authHeaders() });
+                              setMessageDetail((res.data ?? null) as Record<string, unknown> | null);
+                            })
+                          }
+                        >
+                          Full detail
+                        </Button>
+                      </div>
+
+                      {messageDetail && (
+                        <div className="mt-4 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-well)] p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cb-line)] pb-3">
+                            <div className="min-w-0">
+                              <span className="cb-muted block text-[11px] font-semibold uppercase tracking-[0.08em]">Message ID</span>
+                              <span className="font-mono text-sm font-semibold">{String(messageDetail.messageId ?? lookupId)}</span>
+                            </div>
+                            {detailStatus && (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-3 py-1 text-xs font-semibold capitalize text-[var(--cb-on-pill)]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                                {detailStatus}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {Boolean(messageDetail.recipient ?? messageDetail.toEmail) && (
+                              <div>
+                                <span className="cb-muted block text-[11px] font-semibold uppercase tracking-[0.08em]">Recipient</span>
+                                <span className="mt-0.5 block truncate text-sm font-medium">{String(messageDetail.recipient ?? messageDetail.toEmail)}</span>
+                              </div>
+                            )}
+                            {Boolean(messageDetail.fromEmail) && (
+                              <div>
+                                <span className="cb-muted block text-[11px] font-semibold uppercase tracking-[0.08em]">From</span>
+                                <span className="mt-0.5 block truncate text-sm font-medium">{String(messageDetail.fromEmail)}</span>
+                              </div>
+                            )}
+                            {Boolean(messageDetail.subject) && (
+                              <div>
+                                <span className="cb-muted block text-[11px] font-semibold uppercase tracking-[0.08em]">Subject</span>
+                                <span className="mt-0.5 block truncate text-sm font-medium">{String(messageDetail.subject)}</span>
+                              </div>
+                            )}
+                            {Boolean(messageDetail.custRef) && (
+                              <div>
+                                <span className="cb-muted block text-[11px] font-semibold uppercase tracking-[0.08em]">Customer Ref</span>
+                                <span className="mt-0.5 block truncate font-mono text-xs">{String(messageDetail.custRef)}</span>
+                              </div>
+                            )}
+                            {Boolean(messageDetail.updatedAt ?? messageDetail.sentAt ?? messageDetail.createdAt) && (
+                              <div>
+                                <span className="cb-muted block text-[11px] font-semibold uppercase tracking-[0.08em]">Timestamp</span>
+                                <span className="mt-0.5 block text-sm">{String(messageDetail.updatedAt ?? messageDetail.sentAt ?? messageDetail.createdAt)}</span>
+                              </div>
+                            )}
+                            {Boolean(messageDetail.deliveryDesc ?? messageDetail.statusDesc ?? messageDetail.error) && (
+                              <div className="sm:col-span-2 lg:col-span-3">
+                                <span className="cb-muted block text-[11px] font-semibold uppercase tracking-[0.08em]">Gateway Note</span>
+                                <span className="mt-0.5 block text-sm">{String(messageDetail.deliveryDesc ?? messageDetail.statusDesc ?? messageDetail.error)}</span>
+                              </div>
+                            )}
+                          </div>
+
+                          <details className="mt-3 border-t border-[var(--cb-line)] pt-2.5">
+                            <summary className="cb-muted cursor-pointer text-xs font-medium hover:text-[var(--cb-text)]">
+                              View raw JSON payload
+                            </summary>
+                            <pre className="cb-result mt-2">{JSON.stringify(messageDetail, null, 2)}</pre>
+                          </details>
+                        </div>
+                      )}
                     </Pane>
-                  )}
-                </>
-              )}
+
+                    <RecentMessages
+                      messages={messages}
+                      busy={busy}
+                      onRefresh={() => void run(refreshMessages)}
+                      onPick={setLookupId}
+                    />
+                  </>
+                );
+              })()}
 
               {tab === "campaigns" && (
                 <>
@@ -1893,19 +1986,6 @@ export default function ClientDashboardPage() {
                   busy={busy}
                   onRefresh={() => void run(refreshAnalytics)}
                 />
-              )}
-
-              {tab !== "compose" &&
-                tab !== "template" &&
-                tab !== "analytics" &&
-                tab !== "dashboard" &&
-                tab !== "tracking" &&
-                tab !== "contacts" &&
-                tab !== "webhooks" &&
-                tab !== "consent" && (
-                <Pane title="Last response">
-                  <pre className="cb-result">{busy ? "Working..." : resultText}</pre>
-                </Pane>
               )}
             </motion.div>
           </AnimatePresence>
