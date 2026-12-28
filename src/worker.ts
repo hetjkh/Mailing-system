@@ -83,11 +83,26 @@ async function processJob(db: GatewayDb, transport: MailTransport, job: Delivery
       mail,
     });
     const pool = String((stored as { traffic_type?: string }).traffic_type ?? "pure_trans");
-    const outcome = await transport.send({ ...tracked, recipients: [recipient] }, {
+    let outcome = await transport.send({ ...tracked, recipients: [recipient] }, {
       messageId: stored.message_id,
       custRef: stored.cust_ref,
     });
-    const classified = classifyRelay(outcome);
+    let classified = classifyRelay(outcome);
+
+    // If the relay rate-limited this recipient (e.g. "try again later in 2 seconds"),
+    // wait for the requested window and retry only this recipient inline so earlier
+    // recipients are never duplicated.
+    for (let rateRetry = 1; rateRetry <= 4 && classified.retry && /rate\s*limit|try again later|throttl/i.test(classified.espReason); rateRetry += 1) {
+      const secMatch = classified.espReason.match(/in\s+(\d+)\s+second/i);
+      const waitMs = Math.min(10_000, Math.max(1200, (secMatch ? Number(secMatch[1]) : 2) * 1000 + 300));
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      outcome = await transport.send({ ...tracked, recipients: [recipient] }, {
+        messageId: stored.message_id,
+        custRef: stored.cust_ref,
+      });
+      classified = classifyRelay(outcome);
+    }
+
     reports.push(classified);
     writeReport(db, stored, recipient, mail, classified, attempt, `${transport.route}/${pool}`);
   }

@@ -114,6 +114,15 @@ export function classifyRelay(outcome: RelayOutcome): DlrRecord {
   }
 
   const reason = outcome.response || outcome.errorCode || "Relay failed";
+  if (/rate\s*limit|try again later|too many (requests|messages|connections)|throttl/i.test(reason)) {
+    return {
+      status: "soft",
+      eventCode: extractEnhanced(reason) ?? (outcome.responseCode ? String(outcome.responseCode) : "4.7.0"),
+      statusDesc: "Rate-limited by relay, retrying automatically",
+      espReason: reason,
+      retry: true,
+    };
+  }
   const enhanced = extractEnhanced(reason);
   if (enhanced && ENHANCED[enhanced]) {
     const mapped = ENHANCED[enhanced]!;
