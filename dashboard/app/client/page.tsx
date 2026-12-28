@@ -1249,15 +1249,11 @@ export default function ClientDashboardPage() {
                 setTab("dashboard");
                 setMobileNavOpen(false);
               }}
-              className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left transition-opacity hover:opacity-85", !sidebarOpen && "lg:flex-none lg:justify-center")}
-              title={profile.name}
+              className={cn("flex min-w-0 flex-1 items-center rounded-xl text-left transition-opacity hover:opacity-85", !sidebarOpen && "lg:flex-none lg:justify-center")}
+              title="Unicorn"
             >
-              <span className={cn("flex flex-none items-center justify-center rounded-[13px] bg-[#0b0b0b] shadow-sm ring-1 ring-white/15", sidebarOpen ? "h-10 px-2.5" : "h-10 w-10 px-1.5")}>
-                <img src="/unicorn-logo.webp" alt="Unicorn" className={cn("object-contain", sidebarOpen ? "h-5 w-auto max-w-[92px]" : "h-3.5 w-auto max-w-[30px]")} />
-              </span>
-              <span className={cn("grid min-w-0 leading-[1.2]", !sidebarOpen && "lg:hidden")}>
-                <b className="truncate text-[14.5px] font-bold tracking-[-0.02em]">{profile.name}</b>
-                <small className="cb-muted truncate text-[11px]">@{profile.username} · {profile.trafficType}</small>
+              <span className={cn("flex flex-none items-center justify-center rounded-[13px] bg-[#0b0b0b] shadow-sm ring-1 ring-white/15", sidebarOpen ? "h-10 px-3.5" : "h-10 w-10 px-1.5")}>
+                <img src="/unicorn-logo.webp" alt="Unicorn" className={cn("object-contain", sidebarOpen ? "h-5 w-auto max-w-[130px]" : "h-3.5 w-auto max-w-[30px]")} />
               </span>
             </button>
 
@@ -1340,16 +1336,16 @@ export default function ClientDashboardPage() {
           <div className="grid gap-2 border-t border-[var(--cb-line)] p-3">
             <div
               className={cn(
-                "flex items-center gap-2.5 rounded-2xl bg-[var(--cb-well)] p-2.5",
+                "flex items-center justify-between gap-2.5 rounded-2xl bg-[var(--cb-well)] px-3 py-2.5",
                 !sidebarOpen && "lg:justify-center lg:p-2",
               )}
-              title={`${profile.name} · ${profile.credits} credits`}
+              title={`${profile.credits} credits`}
             >
-              <span className="cb-av grid h-9 w-9 text-xs">{initials}</span>
               <div className={cn("min-w-0 flex-1 leading-tight", !sidebarOpen && "lg:hidden")}>
-                <div className="truncate text-[13px] font-semibold">{profile.name}</div>
-                <div className="cb-muted text-[11.5px] font-medium">{profile.credits} credits</div>
+                <div className="text-[12.5px] font-semibold">{profile.credits} credits</div>
+                <div className="cb-muted truncate text-[11px]">@{profile.username} · {profile.trafficType}</div>
               </div>
+              {!sidebarOpen && <span className="hidden text-[11px] font-semibold lg:inline">{profile.credits}</span>}
             </div>
 
             <div className={cn("grid gap-1", sidebarOpen ? "grid-cols-2" : "lg:grid-cols-1")}>
