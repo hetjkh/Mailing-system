@@ -3,7 +3,18 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Check, Clock3, RefreshCw, Search, ShieldAlert, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Clock3,
+  Inbox,
+  Mail,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Star,
+  X,
+} from "lucide-react";
 import { gateway } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import "@/components/ui/corbel-theme.css";
@@ -11,6 +22,8 @@ import "@/components/ui/corbel-theme.css";
 type DeliveryReport = {
   id: string;
   to_email: string;
+  from_email?: string;
+  subject?: string;
   status: string;
   event_code: string;
   status_desc: string;
@@ -18,6 +31,15 @@ type DeliveryReport = {
   attempt: number;
   route: string;
   processed_at: string;
+};
+
+type MessagePreview = {
+  subject: string;
+  fromName: string;
+  fromEmail: string;
+  replyTo: string;
+  html: string;
+  text: string;
 };
 
 type MessageDetail = {
@@ -28,6 +50,7 @@ type MessageDetail = {
   createdAt: string;
   trafficType: string;
   ingress: string;
+  preview?: MessagePreview | null;
   reports: DeliveryReport[];
   events: Array<{ id: string; kind: string; recipient: string; created_at: string }>;
   webhooks: Array<{ id: string; status: string; attempts: number; last_error?: string }>;
@@ -44,6 +67,7 @@ export default function DeliveryDetailPage() {
   const [filter, setFilter] = useState<"all" | "sent" | "hard" | "pending">("all");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(50);
+  const [selectedReport, setSelectedReport] = useState<DeliveryReport | null>(null);
 
   useEffect(() => {
     const saved = typeof window !== "undefined" ? sessionStorage.getItem("unicorn_panel_token") ?? "" : "";
@@ -65,7 +89,13 @@ export default function DeliveryDetailPage() {
       return;
     }
     setError("");
-    setDetail(res.data as MessageDetail);
+    const data = res.data as MessageDetail;
+    setDetail(data);
+    setSelectedReport((prev) => {
+      if (!prev && data.reports.length > 0) return data.reports[0]!;
+      if (prev) return data.reports.find((r) => r.id === prev.id) ?? prev;
+      return null;
+    });
   }
 
   useEffect(() => {
@@ -116,129 +146,125 @@ export default function DeliveryDetailPage() {
     });
   }, [detail, filter, search]);
 
+  const subjectLine = selectedReport?.subject || detail?.preview?.subject || "(No subject)";
+  const fromName = detail?.preview?.fromName || "Unicorn Gateway";
+  const fromEmail = selectedReport?.from_email || detail?.preview?.fromEmail || "alerts@dessinfoundry.com";
+
   return (
-    <div className="cb min-h-screen px-4 py-6 sm:px-8" data-theme="light" data-palette="mono">
-      <div className="mx-auto grid max-w-6xl gap-5">
-        <header className="cb-pane flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex items-center gap-3">
-            <Link href="/client" className="cb-btn cb-btn-ghost">
-              <ArrowLeft size={16} />
-              Back to Portal
-            </Link>
-            <span className="inline-flex h-9 items-center rounded-xl bg-[#0b0b0b] px-3">
-              <img src="/unicorn-logo.webp" alt="Unicorn" className="h-4 w-auto object-contain" />
-            </span>
-            <div>
-              <h1 className="text-lg font-bold tracking-[-0.02em]">Live Delivery Progress</h1>
-              <p className="cb-muted font-mono text-xs">{messageId}</p>
-            </div>
+    <div className="cb min-h-screen bg-[#f6f8fc] text-[#1f1f1f]" data-theme="light" data-palette="mono">
+      {/* Gmail-style Top Header */}
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#e0e3eb] bg-[#f6f8fc]/95 px-4 py-2.5 backdrop-blur sm:px-6">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/client"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[#444746] transition hover:bg-[#e8ecf4]"
+          >
+            <ArrowLeft size={16} />
+            Back
+          </Link>
+          <span className="inline-flex h-9 items-center rounded-xl bg-[#0b0b0b] px-3 shadow-sm">
+            <img src="/unicorn-logo.webp" alt="Unicorn" className="h-4 w-auto object-contain" />
+          </span>
+          <div className="hidden sm:block">
+            <div className="text-sm font-semibold leading-tight text-[#1f1f1f]">Delivery Inbox</div>
+            <div className="font-mono text-[11px] text-[#5e5e5e]">{messageId}</div>
           </div>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setLive((v) => !v)}
-              className={cn("cb-btn text-xs", live && "cb-btn-ink")}
-            >
-              <span className={cn("h-2 w-2 rounded-full", live ? "animate-pulse bg-emerald-400" : "bg-zinc-400")} />
-              {live ? "Live polling (2.5s)" : "Auto-refresh paused"}
+        {/* Gmail-style Search Pill */}
+        <div className="flex flex-1 items-center gap-2 rounded-full bg-[#eaf1fb] px-4 py-2 transition focus-within:bg-white focus-within:shadow-md sm:max-w-md">
+          <Search size={16} className="shrink-0 text-[#444746]" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search recipients, SMTP codes, or errors..."
+            className="w-full bg-transparent text-sm text-[#1f1f1f] outline-none placeholder:text-[#5e5e5e]"
+          />
+          {search && (
+            <button type="button" onClick={() => setSearch("")} className="text-[#5e5e5e] hover:text-[#1f1f1f]">
+              <X size={14} />
             </button>
-            <button type="button" className="cb-btn text-xs" onClick={() => void load(token)}>
-              <RefreshCw size={14} className={cn(loading && "animate-spin")} />
-              Refresh
-            </button>
-          </div>
-        </header>
+          )}
+        </div>
 
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLive((v) => !v)}
+            className={cn(
+              "inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-semibold transition",
+              live ? "bg-[#0b0b0b] text-white" : "bg-[#e8ecf4] text-[#444746]",
+            )}
+          >
+            <span className={cn("h-2 w-2 rounded-full", live ? "animate-pulse bg-emerald-400" : "bg-zinc-400")} />
+            {live ? "Live 2.5s" : "Paused"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void load(token)}
+            className="grid h-9 w-9 place-items-center rounded-full text-[#444746] transition hover:bg-[#e8ecf4]"
+            title="Refresh now"
+          >
+            <RefreshCw size={16} className={cn(loading && "animate-spin")} />
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1440px] px-3 py-4 sm:px-6">
         {error && (
-          <div className="cb-pane p-6 text-center">
-            <p className="text-sm font-medium text-[var(--cb-down)]">{error}</p>
-            <Link href="/client" className="cb-btn cb-btn-ink mt-4 inline-flex">
+          <div className="rounded-2xl border border-[#e0e3eb] bg-white p-8 text-center shadow-sm">
+            <p className="text-sm font-medium text-red-600">{error}</p>
+            <Link href="/client" className="mt-4 inline-flex rounded-full bg-[#0b0b0b] px-5 py-2 text-xs font-semibold text-white">
               Go to Client Portal
             </Link>
           </div>
         )}
 
         {detail && (
-          <>
-            <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="cb-pane p-4">
-                <span className="cb-muted text-xs font-semibold uppercase tracking-[0.06em]">Total Recipients</span>
-                <div className="mt-1.5 text-3xl font-bold tracking-[-0.03em]">{stats.total}</div>
-                <div className="cb-muted mt-1 text-xs">
-                  {detail.creditUnits} credits · {detail.trafficType}
+          <div className="grid gap-4">
+            {/* Compact Live Progress Strip */}
+            <section className="rounded-2xl border border-[#e0e3eb] bg-white px-5 py-3.5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="font-semibold text-[#1f1f1f]">{stats.total.toLocaleString()} recipients</span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
+                    <Check size={12} /> {stats.sent.toLocaleString()} Sent ({stats.total ? Math.round((stats.sent / stats.total) * 100) : 0}%)
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-700">
+                    <X size={12} /> {stats.failed.toLocaleString()} Failed ({stats.total ? Math.round((stats.failed / stats.total) * 100) : 0}%)
+                  </span>
+                  {stats.pending > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-700">
+                      <Clock3 size={12} /> {stats.pending} In Progress
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-semibold text-[#444746]">
+                  {stats.pct}% Complete · {detail.creditUnits} credits · {detail.trafficType}
                 </div>
               </div>
-              <div className="cb-pane p-4">
-                <span className="cb-muted text-xs font-semibold uppercase tracking-[0.06em]">Sent / Queued to MTA</span>
-                <div className="mt-1.5 flex items-center gap-2 text-3xl font-bold tracking-[-0.03em]">
-                  {stats.sent}
-                  <Check size={18} className="text-emerald-600" />
-                </div>
-                <div className="cb-muted mt-1 text-xs">
-                  {stats.total ? Math.round((stats.sent / stats.total) * 100) : 0}% delivered
-                </div>
-              </div>
-              <div className="cb-pane p-4">
-                <span className="cb-muted text-xs font-semibold uppercase tracking-[0.06em]">Failed / Rate-Limited</span>
-                <div className="mt-1.5 flex items-center gap-2 text-3xl font-bold tracking-[-0.03em]">
-                  {stats.failed}
-                  {stats.failed > 0 && <X size={18} className="text-[var(--cb-down)]" />}
-                </div>
-                <div className="cb-muted mt-1 text-xs">
-                  {stats.total ? Math.round((stats.failed / stats.total) * 100) : 0}% failed
-                </div>
-              </div>
-              <div className="cb-pane p-4">
-                <span className="cb-muted text-xs font-semibold uppercase tracking-[0.06em]">Completion</span>
-                <div className="mt-1.5 flex items-center gap-2 text-3xl font-bold tracking-[-0.03em]">
-                  {stats.pct}%
-                  <Clock3 size={18} className="cb-muted" />
-                </div>
-                <div className="cb-muted mt-1 text-xs">
-                  {stats.pending} in progress · {detail.events.length} engagement events
-                </div>
-              </div>
-            </div>
 
-            <section className="cb-pane p-5">
-              <div className="mb-2 flex items-center justify-between text-sm font-semibold">
-                <span>Delivery Progress Bar</span>
-                <span>
-                  {stats.sent} sent · {stats.failed} failed · {stats.pending} pending
-                </span>
-              </div>
-              <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-[var(--cb-well)]">
+              <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-[#eaf1fb]">
                 {stats.sent > 0 && (
-                  <div
-                    className="h-full bg-emerald-600 transition-all"
-                    style={{ width: `${(stats.sent / (stats.total || 1)) * 100}%` }}
-                  />
+                  <div className="h-full bg-emerald-600 transition-all" style={{ width: `${(stats.sent / (stats.total || 1)) * 100}%` }} />
                 )}
                 {stats.failed > 0 && (
-                  <div
-                    className="h-full bg-[var(--cb-down)] transition-all"
-                    style={{ width: `${(stats.failed / (stats.total || 1)) * 100}%` }}
-                  />
+                  <div className="h-full bg-red-500 transition-all" style={{ width: `${(stats.failed / (stats.total || 1)) * 100}%` }} />
                 )}
               </div>
 
               {stats.reasons.length > 0 && (
-                <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   {stats.reasons.map((item, idx) => (
                     <div
                       key={idx}
-                      className="flex items-start justify-between gap-3 rounded-xl border border-[var(--cb-line)] bg-[var(--cb-well)] px-3.5 py-2.5 text-xs"
+                      className="inline-flex items-center gap-2 rounded-lg border border-[#e0e3eb] bg-[#f8fafd] px-2.5 py-1 text-[11px] text-[#444746]"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 font-semibold">
-                          <ShieldAlert size={13} />
-                          <span className="uppercase">{item.status}</span>
-                          <span>· {item.desc}</span>
-                        </div>
-                        <p className="cb-muted mt-0.5 break-all">{item.reason || "No extra SMTP message"}</p>
-                      </div>
-                      <span className="shrink-0 rounded-full bg-[var(--cb-pill)] px-2.5 py-0.5 font-bold text-[var(--cb-on-pill)]">
+                      <ShieldAlert size={12} className={item.status === "sent" ? "text-emerald-600" : "text-red-600"} />
+                      <span className="font-semibold uppercase">{item.status}</span>
+                      <span className="max-w-xs truncate">{item.reason || item.desc}</span>
+                      <span className="rounded-full bg-[#0b0b0b] px-2 py-0.5 text-[10px] font-bold text-white">
                         {item.count}
                       </span>
                     </div>
@@ -247,103 +273,188 @@ export default function DeliveryDetailPage() {
               )}
             </section>
 
-            <section className="cb-pane overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--cb-line)] px-5 py-4">
-                <div className="flex flex-wrap gap-1.5">
+            {/* Gmail Split Workspace: Left Inbox List + Right Email Viewer */}
+            <section className="grid overflow-hidden rounded-2xl border border-[#e0e3eb] bg-white shadow-sm lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+              {/* Left Column: Gmail Category Tabs + Message Rows */}
+              <div className="flex min-w-0 flex-col border-b border-[#e0e3eb] lg:border-b-0 lg:border-r">
+                {/* Gmail-style Category Tabs */}
+                <div className="grid grid-cols-4 border-b border-[#e0e3eb] bg-white">
                   {(
                     [
-                      { id: "all", label: `All (${stats.total})` },
-                      { id: "sent", label: `Sent (${stats.sent})` },
-                      { id: "hard", label: `Failed (${stats.failed})` },
-                      { id: "pending", label: `Pending (${stats.pending})` },
+                      { id: "all", label: "Primary", count: stats.total, icon: Inbox },
+                      { id: "sent", label: "Sent", count: stats.sent, icon: Check },
+                      { id: "hard", label: "Failed", count: stats.failed, icon: ShieldAlert },
+                      { id: "pending", label: "Pending", count: stats.pending, icon: Clock3 },
                     ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setFilter(item.id)}
-                      className={cn(
-                        "rounded-full px-3 py-1.5 text-xs font-semibold transition",
-                        filter === item.id
-                          ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"
-                          : "bg-[var(--cb-well)] text-[var(--cb-muted)] hover:text-[var(--cb-text)]",
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+                  ).map((tab) => {
+                    const Icon = tab.icon;
+                    const active = filter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setFilter(tab.id)}
+                        className={cn(
+                          "relative flex items-center justify-center gap-2 px-3 py-3.5 text-xs font-semibold transition hover:bg-[#f6f8fc]",
+                          active ? "text-[#0b57d0]" : "text-[#444746]",
+                        )}
+                      >
+                        <Icon size={15} />
+                        <span>{tab.label}</span>
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-0.5 text-[10px] font-bold",
+                            active ? "bg-[#0b57d0] text-white" : "bg-[#eaf1fb] text-[#444746]",
+                          )}
+                        >
+                          {tab.count}
+                        </span>
+                        {active && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-[#0b57d0]" />}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="relative min-w-60">
-                  <Search size={14} className="cb-muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    className="cb-input pl-8 text-xs"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filter by email or SMTP reason..."
-                  />
+
+                {/* Gmail-style Dense Message Rows */}
+                <div className="max-h-[640px] divide-y divide-[#eff2f7] overflow-y-auto">
+                  {filteredReports.slice(0, limit).map((r) => {
+                    const isSelected = selectedReport?.id === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setSelectedReport(r)}
+                        className={cn(
+                          "flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] transition hover:shadow-[inset_1px_0_0_#dadce0,inset_-1px_0_0_#dadce0,0_1px_2px_0_rgba(60,64,67,.15)]",
+                          isSelected ? "bg-[#c2e7ff]/45" : "bg-white hover:bg-[#f5f7fb]",
+                        )}
+                      >
+                        <Star size={15} className={cn("shrink-0", r.status === "sent" ? "text-[#f4b400]" : "text-[#c4c7c5]")} />
+                        <span
+                          className={cn(
+                            "h-2 w-2 shrink-0 rounded-full",
+                            r.status === "sent" ? "bg-emerald-500" : r.status === "hard" ? "bg-red-500" : "bg-amber-500",
+                          )}
+                        />
+                        <span className="w-44 shrink-0 truncate font-semibold text-[#1f1f1f]">{r.to_email}</span>
+                        <span className="min-w-0 flex-1 truncate text-[#444746]">
+                          <strong className="font-semibold text-[#1f1f1f]">{r.subject || subjectLine}</strong>
+                          <span className="mx-1.5 text-[#5e5e5e]">—</span>
+                          <span className="text-[#5e5e5e]">{r.esp_reason || r.status_desc}</span>
+                        </span>
+                        <span className="shrink-0 text-[11px] font-medium text-[#5e5e5e]">
+                          {new Date(r.processed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  {filteredReports.length === 0 && (
+                    <div className="px-6 py-14 text-center text-sm text-[#5e5e5e]">
+                      No recipients match this filter.
+                    </div>
+                  )}
+
+                  {filteredReports.length > limit && (
+                    <div className="bg-[#f8fafd] p-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setLimit((n) => n + 100)}
+                        className="rounded-full border border-[#dadce0] bg-white px-4 py-1.5 text-xs font-semibold text-[#1f1f1f] hover:bg-[#f1f3f4]"
+                      >
+                        Load 100 more ({filteredReports.length - limit} remaining)
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--cb-line)] bg-[var(--cb-well)]">
-                    <tr>
-                      <th className="px-4 py-2.5 font-semibold">Recipient</th>
-                      <th className="px-4 py-2.5 font-semibold">Status</th>
-                      <th className="px-4 py-2.5 font-semibold">Code</th>
-                      <th className="px-4 py-2.5 font-semibold">SMTP Response</th>
-                      <th className="px-4 py-2.5 font-semibold">Processed</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--cb-line)]">
-                    {filteredReports.slice(0, limit).map((r) => (
-                      <tr key={r.id} className="hover:bg-[var(--cb-well)]">
-                        <td className="px-4 py-2.5 font-medium">{r.to_email}</td>
-                        <td className="px-4 py-2.5">
+              {/* Right Column: Gmail Email Reader Pane (Viewer Perspective) */}
+              <div className="flex min-w-0 flex-col bg-white">
+                {selectedReport ? (
+                  <div className="flex h-full flex-col">
+                    {/* Reader Subject Header */}
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eff2f7] px-6 py-4">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-lg font-normal text-[#1f1f1f]">{subjectLine}</h2>
                           <span
                             className={cn(
-                              "inline-flex rounded-full px-2 py-0.5 font-semibold",
-                              r.status === "sent"
-                                ? "bg-emerald-500/15 text-emerald-700"
-                                : r.status === "hard"
-                                  ? "bg-red-500/15 text-red-700"
-                                  : "bg-zinc-500/15 text-zinc-700",
+                              "rounded px-2 py-0.5 text-[11px] font-semibold",
+                              selectedReport.status === "sent"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : selectedReport.status === "hard"
+                                  ? "bg-red-100 text-red-800"
+                                  : "bg-amber-100 text-amber-800",
                             )}
                           >
-                            {r.status === "sent" ? "Sent" : r.status === "hard" ? "Failed" : r.status}
+                            {selectedReport.status === "sent" ? "Delivered to MTA" : selectedReport.status === "hard" ? "Failed" : selectedReport.status}
                           </span>
-                        </td>
-                        <td className="px-4 py-2.5 font-mono">{r.event_code || "—"}</td>
-                        <td className="px-4 py-2.5 cb-muted max-w-md truncate" title={r.esp_reason || r.status_desc}>
-                          {r.esp_reason || r.status_desc}
-                        </td>
-                        <td className="px-4 py-2.5 cb-muted whitespace-nowrap">
-                          {new Date(r.processed_at).toLocaleString()}
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredReports.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="cb-muted px-4 py-8 text-center">
-                          No matching delivery reports yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                      </div>
+                      <span className="font-mono text-[11px] text-[#5e5e5e]">Code {selectedReport.event_code || "—"}</span>
+                    </div>
 
-              {filteredReports.length > limit && (
-                <div className="border-t border-[var(--cb-line)] p-3 text-center">
-                  <button type="button" className="cb-btn text-xs" onClick={() => setLimit((n) => n + 100)}>
-                    Show 100 more ({filteredReports.length - limit} remaining)
-                  </button>
-                </div>
-              )}
+                    {/* Gmail Sender / Recipient Row */}
+                    <div className="flex items-start gap-3 px-6 py-4">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#0b57d0] text-sm font-bold text-white">
+                        {(fromName || fromEmail).slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <div className="truncate text-sm">
+                            <span className="font-semibold text-[#1f1f1f]">{fromName}</span>{" "}
+                            <span className="text-xs text-[#5e5e5e]">&lt;{fromEmail}&gt;</span>
+                          </div>
+                          <span className="text-xs text-[#5e5e5e]">
+                            {new Date(selectedReport.processed_at).toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-[#5e5e5e]">
+                          to <span className="font-medium text-[#1f1f1f]">{selectedReport.to_email}</span>
+                        </div>
+                        <div className="mt-2 rounded-lg border border-[#e0e3eb] bg-[#f8fafd] px-3 py-2 text-xs text-[#444746]">
+                          <strong>SMTP Status:</strong> {selectedReport.esp_reason || selectedReport.status_desc}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Real Viewer Email Render */}
+                    <div className="flex-1 border-t border-[#eff2f7] bg-[#f8fafd] p-4 sm:p-6">
+                      {detail.preview?.html ? (
+                        <iframe
+                          title="Viewer Email Preview"
+                          sandbox=""
+                          srcDoc={detail.preview.html}
+                          className="h-[420px] w-full rounded-xl border border-[#e0e3eb] bg-white shadow-sm"
+                        />
+                      ) : detail.preview?.text ? (
+                        <div className="rounded-xl border border-[#e0e3eb] bg-white p-6 text-sm leading-relaxed text-[#1f1f1f] shadow-sm">
+                          <pre className="whitespace-pre-wrap font-sans">{detail.preview.text}</pre>
+                        </div>
+                      ) : (
+                        <div className="grid h-48 place-items-center rounded-xl border border-dashed border-[#dadce0] bg-white text-center text-xs text-[#5e5e5e]">
+                          <div>
+                            <Mail size={22} className="mx-auto mb-2 text-[#80868b]" />
+                            No HTML/text body stored for this message.
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid h-full min-h-[400px] place-items-center p-8 text-center text-sm text-[#5e5e5e]">
+                    <div>
+                      <Inbox size={28} className="mx-auto mb-2 text-[#80868b]" />
+                      Click any recipient row on the left to preview the email and delivery trace.
+                    </div>
+                  </div>
+                )}
+              </div>
             </section>
-          </>
+          </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }

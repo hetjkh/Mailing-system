@@ -104,6 +104,30 @@ export function panelMessageDetail(db: GatewayDb, tenantId: string, messageId: s
   const row = getMessageByMid(db, messageId);
   if (!row || row.tenant_id !== tenantId) return null;
   const base = publicBaseUrl();
+  let preview: {
+    subject: string;
+    fromName: string;
+    fromEmail: string;
+    replyTo: string;
+    html: string;
+    text: string;
+  } | null = null;
+  try {
+    const parsed = JSON.parse(String(row.payload_json ?? "{}")) as {
+      message?: Record<string, unknown>;
+    };
+    const msg = parsed?.message ?? {};
+    preview = {
+      subject: String(msg.subject ?? ""),
+      fromName: String(msg.fromName ?? ""),
+      fromEmail: String(msg.fromEmail ?? ""),
+      replyTo: String(msg.replyTo ?? ""),
+      html: String(msg.html ?? ""),
+      text: String(msg.text ?? ""),
+    };
+  } catch {
+    preview = null;
+  }
   return {
     messageId: row.message_id,
     custRef: row.cust_ref,
@@ -112,6 +136,7 @@ export function panelMessageDetail(db: GatewayDb, tenantId: string, messageId: s
     createdAt: row.created_at,
     trafficType: row.traffic_type,
     ingress: row.ingress,
+    preview,
     reports: listDeliveryReports(db, messageId),
     events: listEngagementEvents(db, messageId),
     webhooks: listWebhookJobs(db, messageId),
