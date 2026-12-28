@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUp,
@@ -142,6 +143,7 @@ export default function ClientDashboardPage() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [username, setUsername] = useState("demo");
   const [password, setPassword] = useState("demo-pass");
+  const router = useRouter();
   const [token, setToken] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [busy, setBusy] = useState(false);
@@ -241,6 +243,26 @@ export default function ClientDashboardPage() {
   function authHeaders() {
     return { authorization: `Bearer ${token}` };
   }
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = sessionStorage.getItem("unicorn_panel_token");
+    if (!saved || token) return;
+    void gateway("/panel/me", { headers: { authorization: `Bearer ${saved}` } }).then((res) => {
+      if (res.status === 200 && res.data) {
+        const me = res.data as Profile;
+        setToken(saved);
+        setProfile(me);
+        setFromEmail(me.fromAddresses[0] ?? "");
+        setReplyTo(me.replyTo[0] ?? me.fromAddresses[0] ?? "");
+        setWebhookUrl(me.webhookUrl ?? "http://127.0.0.1:3000/demo/webhook");
+        setWebhookFormat(me.webhookFormat === "query" ? "query" : "json");
+      } else {
+        sessionStorage.removeItem("unicorn_panel_token");
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -367,6 +389,7 @@ export default function ClientDashboardPage() {
         throw new Error("Login failed. Check username and password.");
       }
       const data = res.data as { token: string; profile?: Profile };
+      if (typeof window !== "undefined") sessionStorage.setItem("unicorn_panel_token", data.token);
       setToken(data.token);
       const me =
         data.profile ?? ((await gateway("/panel/me", { headers: { authorization: `Bearer ${data.token}` } })).data as Profile);
@@ -634,6 +657,26 @@ export default function ClientDashboardPage() {
     const res = await gateway("/panel/drafts", { headers: authHeaders() });
     if (res.status === 200) setDrafts(((res.data as { drafts?: Draft[] }).drafts ?? []) as Draft[]);
   }
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = sessionStorage.getItem("unicorn_panel_token");
+    if (!saved || token) return;
+    void gateway("/panel/me", { headers: { authorization: `Bearer ${saved}` } }).then((res) => {
+      if (res.status === 200 && res.data) {
+        const me = res.data as Profile;
+        setToken(saved);
+        setProfile(me);
+        setFromEmail(me.fromAddresses[0] ?? "");
+        setReplyTo(me.replyTo[0] ?? me.fromAddresses[0] ?? "");
+        setWebhookUrl(me.webhookUrl ?? "http://127.0.0.1:3000/demo/webhook");
+        setWebhookFormat(me.webhookFormat === "query" ? "query" : "json");
+      } else {
+        sessionStorage.removeItem("unicorn_panel_token");
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -1361,6 +1404,7 @@ export default function ClientDashboardPage() {
                 label="Sign out"
                 collapsed={!sidebarOpen}
                 onClick={() => {
+                  if (typeof window !== "undefined") sessionStorage.removeItem("unicorn_panel_token");
                   setToken("");
                   setProfile(null);
                   setResult(null);
@@ -1563,8 +1607,8 @@ export default function ClientDashboardPage() {
               {tab === "delivery" && (() => {
                 const statusOf = (m: Record<string, unknown>) => String(m.deliveryStatus ?? m.status ?? "").toLowerCase();
                 const deliveredCount = messages.filter((m) => ["delivered", "sent", "ok"].includes(statusOf(m))).length;
-                const queuedCount = messages.filter((m) => ["queued", "pending", "accepted", "processing", "retrying"].includes(statusOf(m))).length;
-                const failedCount = messages.filter((m) => ["failed", "bounced", "suppressed", "rejected", "error"].includes(statusOf(m))).length;
+                const queuedCount = messages.filter((m) => ["queued", "pending", "accepted", "processing", "retrying", "soft", "sending"].includes(statusOf(m))).length;
+                const failedCount = messages.filter((m) => ["hard", "failed", "bounced", "suppressed", "rejected", "error"].includes(statusOf(m))).length;
                 const detailStatus = String(messageDetail?.deliveryStatus ?? messageDetail?.status ?? "");
 
                 return (
@@ -1624,6 +1668,11 @@ export default function ClientDashboardPage() {
                         >
                           Full detail
                         </Button>
+                        {lookupId.trim() && (
+                          <Link href={`/client/delivery/${encodeURIComponent(lookupId.trim())}`} className="cb-btn">
+                            Open live page
+                          </Link>
+                        )}
                       </div>
 
                       {messageDetail && (
@@ -1694,7 +1743,7 @@ export default function ClientDashboardPage() {
                       messages={messages}
                       busy={busy}
                       onRefresh={() => void run(refreshMessages)}
-                      onPick={setLookupId}
+                      onPick={(id) => router.push(`/client/delivery/${encodeURIComponent(id)}`)}
                     />
                   </>
                 );

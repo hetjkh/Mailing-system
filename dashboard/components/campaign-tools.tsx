@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   CalendarClock,
   Check,
@@ -494,6 +495,15 @@ export function CampaignProgress({
                     {campaign.status === "cancelled" && <X size={12} />}
                     {STATUS_LABEL[campaign.status] ?? campaign.status}
                   </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Link
+                    href={`/client/campaigns/${encodeURIComponent(campaign.id)}`}
+                    className="text-xs font-semibold underline underline-offset-4 hover:opacity-80"
+                  >
+                    Open live progress page →
+                  </Link>
                 </div>
 
                 <div className="grid gap-1.5">
