@@ -1699,187 +1699,243 @@ export default function ClientDashboardPage() {
                 );
               })()}
 
-              {tab === "campaigns" && (
-                <>
-                  <Pane title="Import an Excel recipient list">
-                    <p className="cb-muted mb-3 text-sm">
-                      Upload an Excel (.xlsx) or CSV file. Use a column named <code>email</code> or <code>toEmail</code>. Every other column,
-                      such as <code>name</code>, <code>company name</code>, and <code>price</code>, becomes a variable you can place in the
-                      subject, message, and templates. Optional columns: <code>subject</code>, <code>text</code>, <code>templateId</code>, and{" "}
-                      <code>copies</code> to set how many times that person receives the email.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <label className="cb-btn cb-btn-ink cursor-pointer">
-                        Choose Excel or CSV file
-                        <input
-                          type="file"
-                          accept=".xlsx,.csv,.jsonl,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-                          className="sr-only"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) void importCampaignFile(file);
-                            e.target.value = "";
-                          }}
-                        />
-                      </label>
-                      <a
-                        className="text-sm font-semibold underline underline-offset-4"
-                        href={`data:text/csv;charset=utf-8,${encodeURIComponent("email,name,copies\nuser1@example.com,Alex,1\nuser2@example.com,Sam,2\n")}`}
-                        download="recipient-list-sample.csv"
-                      >
-                        Download sample list
-                      </a>
-                      {campaignFile && <span className="cb-muted text-sm">Loaded: {campaignFile}</span>}
-                    </div>
-                    {campaignError && <p className="mt-3 text-sm text-[var(--cb-down)]">{campaignError}</p>}
+              {tab === "campaigns" && (() => {
+                const validRecipientCount = campaignRows.filter((row) => recipientEmail(row)).length;
+                const selectedTemplateObj = templates.find((item) => item.templateId === campaignDesign);
 
-                    <div className="mt-4 grid gap-3 md:grid-cols-2">
-                      <Field label="Email design for this list">
-                        <select
-                          className="cb-input"
-                          value={campaignDesign}
-                          onChange={(e) => {
-                            setCampaignDesign(e.target.value);
-                            const selected = templates.find((item) => item.templateId === e.target.value);
-                            if (selected) setCampaignSubject(templateSubject(selected));
-                          }}
-                        >
-                          <option value="">Use the message from Compose</option>
-                          {templates.map((item) => (
-                            <option key={item.templateId} value={item.templateId}>
-                              {templateLabel(item)}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Subject">
-                        <input
-                          className="cb-input"
-                          value={campaignSubject}
-                          onChange={(e) => setCampaignSubject(e.target.value)}
-                          placeholder={subject}
-                        />
-                      </Field>
-                      <Field label={`Send to each recipient this many times (1–${MAX_COPIES})`}>
-                        <input
-                          className="cb-input"
-                          type="number"
-                          min={1}
-                          max={MAX_COPIES}
-                          value={campaignCopies}
-                          onChange={(e) => setCampaignCopies(clampCopies(e.target.value))}
-                        />
-                      </Field>
+                return (
+                  <>
+                    <div className="grid gap-4">
+                      {/* Step 1: Recipients */}
+                      <Pane title="1. Who is receiving?">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <p className="cb-muted text-sm">
+                            Upload an Excel (<code>.xlsx</code>) or CSV file with an <code>email</code> column, or choose a saved list below.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <label className="cb-btn cb-btn-ink cursor-pointer">
+                              Upload Excel / CSV
+                              <input
+                                type="file"
+                                accept=".xlsx,.csv,.jsonl,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) void importCampaignFile(file);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                            <a
+                              className="cb-btn cb-btn-ghost text-xs"
+                              href={`data:text/csv;charset=utf-8,${encodeURIComponent("email,name,copies\nuser1@example.com,Alex,1\nuser2@example.com,Sam,2\n")}`}
+                              download="recipient-list-sample.csv"
+                            >
+                              Download sample CSV
+                            </a>
+                          </div>
+                        </div>
+
+                        {campaignFile && (
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--cb-line)] bg-[var(--cb-well)] px-3.5 py-2.5 text-sm">
+                            <div>
+                              <span className="font-semibold">{campaignFile}</span>
+                              <span className="cb-muted ml-2">
+                                · {validRecipientCount} {validRecipientCount === 1 ? "recipient" : "recipients"} ready
+                                {campaignRows.length > 200 ? " (showing first 200)" : ""}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="text-xs font-semibold text-[var(--cb-muted)] hover:text-[var(--cb-text)]"
+                              onClick={() => {
+                                setCampaignRows([]);
+                                setCampaignFile("");
+                                setCampaignError("");
+                                setMappingOverrides({});
+                                setPreviewIndex(0);
+                              }}
+                            >
+                              Clear list
+                            </button>
+                          </div>
+                        )}
+                        {campaignError && <p className="mt-3 text-sm text-[var(--cb-down)]">{campaignError}</p>}
+
+                        <div className="mt-4">{recipientSourcesPanel()}</div>
+                        {campaignRows.length > 0 && <div className="mt-4">{listQualityPanel("campaign")}</div>}
+
+                        <details className="mt-4 border-t border-[var(--cb-line)] pt-3">
+                          <summary className="cb-muted cursor-pointer text-xs font-semibold hover:text-[var(--cb-text)]">
+                            Or paste a CSV / JSONL list directly
+                          </summary>
+                          <div className="mt-3 grid gap-3">
+                            <Field label="Format">
+                              <select className="cb-input" value={pasteFormat} onChange={(e) => setPasteFormat(e.target.value === "jsonl" ? "jsonl" : "csv")}>
+                                <option value="csv">CSV</option>
+                                <option value="jsonl">JSONL</option>
+                              </select>
+                            </Field>
+                            <Field label="Paste rows">
+                              <textarea className="cb-input min-h-32" rows={5} value={batchCsv} onChange={(e) => setBatchCsv(e.target.value)} />
+                            </Field>
+                            <Button className="justify-self-start" onClick={loadPastedList}>
+                              Load pasted list
+                            </Button>
+                          </div>
+                        </details>
+                      </Pane>
+
+                      {/* Step 2: Email & Subject */}
+                      <Pane title="2. What are you sending?">
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <Field label="Template">
+                            <select
+                              className="cb-input"
+                              value={campaignDesign}
+                              onChange={(e) => {
+                                setCampaignDesign(e.target.value);
+                                const selected = templates.find((item) => item.templateId === e.target.value);
+                                if (selected) setCampaignSubject(templateSubject(selected));
+                              }}
+                            >
+                              <option value="">Use the message from Compose</option>
+                              {templates.map((item) => (
+                                <option key={item.templateId} value={item.templateId}>
+                                  {templateLabel(item)}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
+                          <Field label="Subject line">
+                            <input
+                              className="cb-input"
+                              value={campaignSubject}
+                              onChange={(e) => setCampaignSubject(e.target.value)}
+                              placeholder={subject}
+                            />
+                          </Field>
+                        </div>
+
+                        <details className="mt-4 border-t border-[var(--cb-line)] pt-3">
+                          <summary className="cb-muted cursor-pointer text-xs font-semibold hover:text-[var(--cb-text)]">
+                            Personalize variables &amp; repeat copies ({clampCopies(campaignCopies)}× per recipient)
+                          </summary>
+                          <div className="mt-4 grid gap-4">
+                            <Field label={`Repeat copies per recipient (1–${MAX_COPIES})`}>
+                              <input
+                                className="cb-input max-w-44"
+                                type="number"
+                                min={1}
+                                max={MAX_COPIES}
+                                value={campaignCopies}
+                                onChange={(e) => setCampaignCopies(clampCopies(e.target.value))}
+                              />
+                            </Field>
+                            <PersonalizationPanel
+                              rows={campaignRows}
+                              fileName={campaignFile}
+                              error={campaignError}
+                              onLoad={(file) => void importCampaignFile(file)}
+                              onClear={() => {
+                                setCampaignRows([]);
+                                setCampaignFile("");
+                                setCampaignError("");
+                                setMappingOverrides({});
+                                setPreviewIndex(0);
+                              }}
+                              variables={campaignVariables}
+                              mapping={campaignMapping}
+                              onMappingChange={(variable, column) =>
+                                setMappingOverrides((current) => ({ ...current, [variable]: column }))
+                              }
+                              customVariables={customVariables}
+                              onAddCustomVariable={(name) =>
+                                setCustomVariables((current) => (current.includes(name) ? current : [...current, name]))
+                              }
+                              onInsert={(token) => {
+                                if (campaignInsertTarget === "subject") {
+                                  setCampaignSubject((current) => `${current || campaignSubjectFallback}${token}`);
+                                } else if (campaignInsertTarget === "fromName") {
+                                  setFromName((current) => `${current}${token}`);
+                                } else if (campaignTemplate) {
+                                  setCampaignSubject((current) => `${current || campaignSubjectFallback}${token}`);
+                                } else if (mailType === "html") {
+                                  setHtml((current) => `${current}${token}`);
+                                } else {
+                                  setText((current) => `${current}${token}`);
+                                }
+                              }}
+                              insertTarget={campaignInsertTarget}
+                              onInsertTargetChange={setCampaignInsertTarget}
+                              previewIndex={previewIndex}
+                              onPreviewIndexChange={setPreviewIndex}
+                              previewValues={campaignPreviewValues}
+                              showFromName
+                            />
+                          </div>
+                        </details>
+                      </Pane>
+
+                      {/* Step 3: Review & Send */}
+                      <Pane title="3. Review & Send">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="rounded-full bg-[var(--cb-well)] px-3 py-1.5 font-semibold">
+                              {validRecipientCount} {validRecipientCount === 1 ? "Recipient" : "Recipients"}
+                            </span>
+                            <span className="rounded-full bg-[var(--cb-well)] px-3 py-1.5 font-semibold">
+                              {selectedTemplateObj ? templateLabel(selectedTemplateObj) : "Compose Message"}
+                            </span>
+                            <span className="rounded-full bg-[var(--cb-well)] px-3 py-1.5 font-semibold">
+                              {clampCopies(campaignCopies)}× copies
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button variant="ghost" onClick={() => setTab("template")}>
+                              Edit templates
+                            </Button>
+                            <Button onClick={() => void run(refreshBatches)}>Refresh batches</Button>
+                            <Button
+                              variant="ink"
+                              disabled={busy || (!campaignJsonl && validRecipientCount === 0)}
+                              onClick={() => void sendCampaign()}
+                            >
+                              {busy ? "Sending..." : "Send Campaign"}
+                            </Button>
+                          </div>
+                        </div>
+
+                        <details className="mt-4 border-t border-[var(--cb-line)] pt-3">
+                          <summary className="cb-muted cursor-pointer text-xs font-semibold hover:text-[var(--cb-text)]">
+                            Advanced campaign options
+                          </summary>
+                          <div className="mt-3">{campaignOptionsPanel("campaign")}</div>
+                        </details>
+                      </Pane>
                     </div>
 
-                    <div className="mt-4">
-                      <PersonalizationPanel
-                        rows={campaignRows}
-                        fileName={campaignFile}
-                        error={campaignError}
-                        onLoad={(file) => void importCampaignFile(file)}
-                        onClear={() => {
-                          setCampaignRows([]);
-                          setCampaignFile("");
-                          setCampaignError("");
-                          setMappingOverrides({});
-                          setPreviewIndex(0);
-                        }}
-                        variables={campaignVariables}
-                        mapping={campaignMapping}
-                        onMappingChange={(variable, column) =>
-                          setMappingOverrides((current) => ({ ...current, [variable]: column }))
-                        }
-                        customVariables={customVariables}
-                        onAddCustomVariable={(name) =>
-                          setCustomVariables((current) => (current.includes(name) ? current : [...current, name]))
-                        }
-                        onInsert={(token) => {
-                          if (campaignInsertTarget === "subject") {
-                            setCampaignSubject((current) => `${current || campaignSubjectFallback}${token}`);
-                          } else if (campaignInsertTarget === "fromName") {
-                            setFromName((current) => `${current}${token}`);
-                          } else if (campaignTemplate) {
-                            setCampaignSubject((current) => `${current || campaignSubjectFallback}${token}`);
-                          } else if (mailType === "html") {
-                            setHtml((current) => `${current}${token}`);
-                          } else {
-                            setText((current) => `${current}${token}`);
-                          }
-                        }}
-                        insertTarget={campaignInsertTarget}
-                        onInsertTargetChange={setCampaignInsertTarget}
-                        previewIndex={previewIndex}
-                        onPreviewIndexChange={setPreviewIndex}
-                        previewValues={campaignPreviewValues}
-                        showFromName
-                      />
-                    </div>
-                    <div className="mt-4 grid gap-4">
-                      {recipientSourcesPanel()}
-                      {campaignRows.length > 0 && listQualityPanel("campaign")}
-                      {campaignOptionsPanel("campaign")}
-                    </div>
-                    {campaignRows.length > 0 && (
-                      <p className="cb-muted mt-2 text-sm">
-                        {campaignRows.filter((row) => recipientEmail(row)).length} recipients
-                        {campaignRows.length > 200 ? `, showing the first 200` : ""}. Each receives the email {clampCopies(campaignCopies)}{" "}
-                        {clampCopies(campaignCopies) === 1 ? "time" : "times"}, unless the row has its own copies value.
-                      </p>
-                    )}
-
-                    <details className="mt-4">
-                      <summary className="cursor-pointer text-sm font-semibold">Or paste a CSV / JSONL list</summary>
-                      <div className="mt-3 grid gap-3">
-                        <Field label="Pasted format">
-                          <select className="cb-input" value={pasteFormat} onChange={(e) => setPasteFormat(e.target.value === "jsonl" ? "jsonl" : "csv")}>
-                            <option value="csv">CSV</option>
-                            <option value="jsonl">JSONL</option>
-                          </select>
-                        </Field>
-                        <Field label="CSV / JSONL content">
-                          <textarea className="cb-input min-h-40" rows={8} value={batchCsv} onChange={(e) => setBatchCsv(e.target.value)} />
-                        </Field>
-                        <Button className="justify-self-start" onClick={loadPastedList}>
-                          Load pasted list
-                        </Button>
-                      </div>
-                    </details>
-
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <Button
-                        variant="ink"
-                        disabled={busy || (!campaignJsonl && !campaignRows.some((row) => recipientEmail(row)))}
-                        onClick={() => void sendCampaign()}
-                      >
-                        {busy ? "Sending..." : "Send to imported list"}
-                      </Button>
-                      <Button onClick={() => void run(refreshBatches)}>Refresh batches</Button>
-                      <Button variant="ghost" onClick={() => setTab("template")}>
-                        Create a design
-                      </Button>
-                    </div>
-                  </Pane>
-                  <CampaignProgress
-                    token={token}
-                    refreshKey={campaignRefresh}
-                    notify={setToast}
-                    onFollowUp={(recipients, campaign) => {
-                      loadSavedRecipients(recipients, `follow-up-${campaign.name}.jsonl`, `Follow-up: ${campaign.name}`);
-                      setCampaignKind("followup");
-                      setCampaignParent(campaign.id);
-                      setCampaignSettings({
-                        ...defaultCampaignSettings,
-                        name: `Follow-up: ${campaign.name}`,
-                      });
-                      const base = campaignSubject || subject;
-                      setCampaignSubject(base.toLowerCase().startsWith("reminder") ? base : `Reminder: ${base}`);
-                      setToast(`${recipients.length} recipients who did not open “${campaign.name}” are loaded. Write the follow-up message, then send.`);
-                    }}
-                    onReuse={reuseCampaignContent}
-                  />
-                </>
-              )}
+                    <CampaignProgress
+                      token={token}
+                      refreshKey={campaignRefresh}
+                      notify={setToast}
+                      onFollowUp={(recipients, campaign) => {
+                        loadSavedRecipients(recipients, `follow-up-${campaign.name}.jsonl`, `Follow-up: ${campaign.name}`);
+                        setCampaignKind("followup");
+                        setCampaignParent(campaign.id);
+                        setCampaignSettings({
+                          ...defaultCampaignSettings,
+                          name: `Follow-up: ${campaign.name}`,
+                        });
+                        const base = campaignSubject || subject;
+                        setCampaignSubject(base.toLowerCase().startsWith("reminder") ? base : `Reminder: ${base}`);
+                        setToast(`${recipients.length} recipients who did not open “${campaign.name}” are loaded. Write the follow-up message, then send.`);
+                      }}
+                      onReuse={reuseCampaignContent}
+                    />
+                  </>
+                );
+              })()}
 
               {tab === "contacts" && (
                 <ContactsPanel
