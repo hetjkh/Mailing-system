@@ -448,6 +448,182 @@ export function ComposePanel(props: ComposePanelProps) {
           </div>
         )}
 
+        {/* Template selector & body format directly under Subject */}
+        {excelMode && (
+            <div className="grid gap-2.5 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-3.5 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div className="grid gap-1">
+                <label htmlFor="excel-template-select" className="text-xs font-semibold">
+                  Use a saved template (optional)
+                </label>
+                <select
+                  id="excel-template-select"
+                  className="cb-input h-9 text-xs"
+                  value={props.mailType === "template" ? props.selectedDesign : ""}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (id) {
+                      props.onSelectDesign(id);
+                      props.setMailType("template");
+                    } else {
+                      props.setMailType("text");
+                    }
+                  }}
+                >
+                  <option value="">Custom message (no template)</option>
+                  {props.designs.map((design) => (
+                    <option key={design.templateId} value={design.templateId}>
+                      {design.label} ({design.templateId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="inline-flex h-9 items-center rounded-full bg-[var(--cb-well)] p-0.5">
+                {MAIL_TYPES.map((type) => (
+                  <button
+                    key={type.id}
+                    type="button"
+                    onClick={() => props.setMailType(type.id)}
+                    className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
+                      props.mailType === type.id ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "cb-muted"
+                    }`}
+                  >
+                    {type.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+        )}
+
+        {/* Message / Template Body */}
+        {props.mailType === "text" && (
+          <div className="grid gap-2">
+            <textarea
+              ref={textRef}
+              className="cb-input min-h-[240px] resize-y text-[14.5px] leading-6"
+              value={props.text}
+              onChange={(e) => props.setText(e.target.value)}
+              onFocus={() => setInsertTarget("message")}
+              placeholder="Write your email message here..."
+              aria-label="Plain text message"
+            />
+            <div className="flex items-center justify-between text-xs">
+              <span className="cb-faint">{props.text.length} characters</span>
+              <label className="cb-muted flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={props.includeFooter === "yes"}
+                  onChange={(e) => props.setIncludeFooter(e.target.checked ? "yes" : "no")}
+                />
+                Include footer
+              </label>
+            </div>
+          </div>
+        )}
+
+        {props.mailType === "html" && (
+          <div className="grid gap-2.5">
+            <textarea
+              ref={htmlRef}
+              className="cb-input min-h-[250px] resize-y font-mono text-xs leading-5"
+              value={props.html}
+              onFocus={() => setInsertTarget("message")}
+              onChange={(e) => props.setHtml(e.target.value)}
+              placeholder={'<h1>Hello</h1>\n<p>Write your HTML email here.</p>'}
+              aria-label="HTML email"
+              spellCheck={false}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="cb-faint text-xs">Paste HTML or use a starter snippet.</span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="cb-btn h-8 px-3 text-xs"
+                  onClick={() =>
+                    props.setHtml(
+                      '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#202124;">\n  <h1 style="font-size:24px;margin:0 0 12px;">Hello {{name}}</h1>\n  <p style="font-size:15px;line-height:1.6;margin:0 0 18px;">Write your message here.</p>\n  <a href="https://example.com" style="display:inline-block;background:#121212;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;">Learn more</a>\n</div>',
+                    )
+                  }
+                >
+                  Sample HTML
+                </button>
+                {props.text.trim() && (
+                  <button type="button" className="cb-btn h-8 px-3 text-xs" onClick={() => props.setHtml(textToHtml(props.text))}>
+                    Convert text to HTML
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {props.mailType === "template" && (
+          <div className="grid gap-4">
+            <div className="cb-scroll -mx-1 flex gap-2.5 overflow-x-auto px-1 pb-1">
+              {props.designs.map((design) => {
+                const isSelected = props.selectedDesign === design.templateId;
+                return (
+                  <button
+                    key={design.templateId}
+                    type="button"
+                    onClick={() => props.onSelectDesign(design.templateId)}
+                    className={`flex w-[140px] shrink-0 flex-col items-start gap-2 rounded-2xl border p-2.5 text-left transition ${
+                      isSelected
+                        ? "border-[var(--cb-primary)] bg-[var(--cb-surface)] shadow-sm"
+                        : "border-[var(--cb-line)] hover:bg-[var(--cb-well)]"
+                    }`}
+                  >
+                    <span className="relative block h-16 w-full overflow-hidden rounded-xl border border-[var(--cb-line)] bg-white">
+                      <iframe
+                        title=""
+                        tabIndex={-1}
+                        sandbox=""
+                        srcDoc={previewHtml(design.html, design.text)}
+                        className="pointer-events-none absolute left-0 top-0 h-[320px] w-[640px] origin-top-left scale-[0.2] border-0"
+                      />
+                    </span>
+                    <span className="w-full truncate text-[12.5px] font-semibold">{design.label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={props.onCreateDesign}
+                className="flex w-[132px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--cb-line-2)] p-3 text-center transition hover:bg-[var(--cb-well)]"
+              >
+                <LayoutTemplate size={18} />
+                <span className="text-[12.5px] font-semibold">New template</span>
+              </button>
+            </div>
+
+            {props.designs.length === 0 && (
+              <p className="cb-muted text-sm">No saved templates yet. Click &ldquo;New template&rdquo; to create one.</p>
+            )}
+
+            {selectedTemplate && placeholders.length > 0 && (
+              <div className="grid gap-3 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">Template variables</p>
+                  <span className="cb-faint font-mono text-[11.5px]">{selectedTemplate.templateId}</span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {placeholders.map((key) => (
+                    <label key={key} className="grid gap-1 text-sm">
+                      <span className="cb-muted font-mono text-xs font-semibold">{`{{${key}}}`}</span>
+                      <input
+                        className="cb-input"
+                        value={resolvedValues[key] ?? ""}
+                        readOnly={usingList && Boolean(mapping[key])}
+                        onChange={(e) => props.setTemplateValues({ ...props.templateValues, [key]: e.target.value })}
+                        placeholder={`Enter ${key}`}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Dedicated Excel / CSV Import — Clean, Compact & Simple */}
         {excelMode && (
           <div className="grid gap-3">
@@ -628,178 +804,6 @@ export function ComposePanel(props: ComposePanelProps) {
               </div>
             )}
 
-            <div className="grid gap-2.5 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-3.5 sm:grid-cols-[1fr_auto] sm:items-end">
-              <div className="grid gap-1">
-                <label htmlFor="excel-template-select" className="text-xs font-semibold">
-                  Use a saved template (optional)
-                </label>
-                <select
-                  id="excel-template-select"
-                  className="cb-input h-9 text-xs"
-                  value={props.mailType === "template" ? props.selectedDesign : ""}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    if (id) {
-                      props.onSelectDesign(id);
-                      props.setMailType("template");
-                    } else {
-                      props.setMailType("text");
-                    }
-                  }}
-                >
-                  <option value="">Custom message (no template)</option>
-                  {props.designs.map((design) => (
-                    <option key={design.templateId} value={design.templateId}>
-                      {design.label} ({design.templateId})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="inline-flex h-9 items-center rounded-full bg-[var(--cb-well)] p-0.5">
-                {MAIL_TYPES.map((type) => (
-                  <button
-                    key={type.id}
-                    type="button"
-                    onClick={() => props.setMailType(type.id)}
-                    className={`h-8 rounded-full px-3 text-xs font-semibold transition ${
-                      props.mailType === type.id ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "cb-muted"
-                    }`}
-                  >
-                    {type.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Message / Template Body */}
-        {props.mailType === "text" && (
-          <div className="grid gap-2">
-            <textarea
-              ref={textRef}
-              className="cb-input min-h-[240px] resize-y text-[14.5px] leading-6"
-              value={props.text}
-              onChange={(e) => props.setText(e.target.value)}
-              onFocus={() => setInsertTarget("message")}
-              placeholder="Write your email message here..."
-              aria-label="Plain text message"
-            />
-            <div className="flex items-center justify-between text-xs">
-              <span className="cb-faint">{props.text.length} characters</span>
-              <label className="cb-muted flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={props.includeFooter === "yes"}
-                  onChange={(e) => props.setIncludeFooter(e.target.checked ? "yes" : "no")}
-                />
-                Include footer
-              </label>
-            </div>
-          </div>
-        )}
-
-        {props.mailType === "html" && (
-          <div className="grid gap-2.5">
-            <textarea
-              ref={htmlRef}
-              className="cb-input min-h-[250px] resize-y font-mono text-xs leading-5"
-              value={props.html}
-              onFocus={() => setInsertTarget("message")}
-              onChange={(e) => props.setHtml(e.target.value)}
-              placeholder={'<h1>Hello</h1>\n<p>Write your HTML email here.</p>'}
-              aria-label="HTML email"
-              spellCheck={false}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="cb-faint text-xs">Paste HTML or use a starter snippet.</span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="cb-btn h-8 px-3 text-xs"
-                  onClick={() =>
-                    props.setHtml(
-                      '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#202124;">\n  <h1 style="font-size:24px;margin:0 0 12px;">Hello {{name}}</h1>\n  <p style="font-size:15px;line-height:1.6;margin:0 0 18px;">Write your message here.</p>\n  <a href="https://example.com" style="display:inline-block;background:#121212;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;">Learn more</a>\n</div>',
-                    )
-                  }
-                >
-                  Sample HTML
-                </button>
-                {props.text.trim() && (
-                  <button type="button" className="cb-btn h-8 px-3 text-xs" onClick={() => props.setHtml(textToHtml(props.text))}>
-                    Convert text to HTML
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {props.mailType === "template" && (
-          <div className="grid gap-4">
-            <div className="cb-scroll -mx-1 flex gap-2.5 overflow-x-auto px-1 pb-1">
-              {props.designs.map((design) => {
-                const isSelected = props.selectedDesign === design.templateId;
-                return (
-                  <button
-                    key={design.templateId}
-                    type="button"
-                    onClick={() => props.onSelectDesign(design.templateId)}
-                    className={`flex w-[140px] shrink-0 flex-col items-start gap-2 rounded-2xl border p-2.5 text-left transition ${
-                      isSelected
-                        ? "border-[var(--cb-primary)] bg-[var(--cb-surface)] shadow-sm"
-                        : "border-[var(--cb-line)] hover:bg-[var(--cb-well)]"
-                    }`}
-                  >
-                    <span className="relative block h-16 w-full overflow-hidden rounded-xl border border-[var(--cb-line)] bg-white">
-                      <iframe
-                        title=""
-                        tabIndex={-1}
-                        sandbox=""
-                        srcDoc={previewHtml(design.html, design.text)}
-                        className="pointer-events-none absolute left-0 top-0 h-[320px] w-[640px] origin-top-left scale-[0.2] border-0"
-                      />
-                    </span>
-                    <span className="w-full truncate text-[12.5px] font-semibold">{design.label}</span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={props.onCreateDesign}
-                className="flex w-[132px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--cb-line-2)] p-3 text-center transition hover:bg-[var(--cb-well)]"
-              >
-                <LayoutTemplate size={18} />
-                <span className="text-[12.5px] font-semibold">New template</span>
-              </button>
-            </div>
-
-            {props.designs.length === 0 && (
-              <p className="cb-muted text-sm">No saved templates yet. Click &ldquo;New template&rdquo; to create one.</p>
-            )}
-
-            {selectedTemplate && placeholders.length > 0 && (
-              <div className="grid gap-3 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold">Template variables</p>
-                  <span className="cb-faint font-mono text-[11.5px]">{selectedTemplate.templateId}</span>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {placeholders.map((key) => (
-                    <label key={key} className="grid gap-1 text-sm">
-                      <span className="cb-muted font-mono text-xs font-semibold">{`{{${key}}}`}</span>
-                      <input
-                        className="cb-input"
-                        value={resolvedValues[key] ?? ""}
-                        readOnly={usingList && Boolean(mapping[key])}
-                        onChange={(e) => props.setTemplateValues({ ...props.templateValues, [key]: e.target.value })}
-                        placeholder={`Enter ${key}`}
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         )}
 
