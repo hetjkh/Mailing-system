@@ -5,16 +5,26 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUp,
+  BarChart3,
   Check,
   ChevronRight,
+  FileText,
+  LayoutDashboard,
   Link2,
   LogOut,
   Mail,
+  Megaphone,
+  Menu,
   Moon,
+  PackageCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
   Send,
   ShieldCheck,
   Sun,
+  Users,
   Webhook,
+  X,
 } from "lucide-react";
 import { gateway, type Json } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -64,7 +74,6 @@ import {
 import { cleanRecipientList, isValidRecipientEmail } from "@/lib/personalization";
 import { RecipientSources } from "@/components/recipient-sources";
 import { detectAttachmentColumn } from "@/lib/contacts";
-import { Users } from "lucide-react";
 
 type Tab =
   | "dashboard"
@@ -94,14 +103,20 @@ type Profile = {
 
 type Template = SavedTemplate;
 
-const TOP_TABS: { id: Tab; label: string }[] = [
-  { id: "dashboard", label: "Dashboard" },
-  { id: "compose", label: "Compose" },
-  { id: "template", label: "Templates" },
-  { id: "delivery", label: "Delivery" },
-  { id: "campaigns", label: "Campaigns" },
-  { id: "contacts", label: "Contacts" },
-  { id: "analytics", label: "Analytics" },
+const PRIMARY_NAV: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "compose", label: "Compose", icon: Send },
+  { id: "template", label: "Templates", icon: FileText },
+  { id: "delivery", label: "Delivery", icon: PackageCheck },
+  { id: "campaigns", label: "Campaigns", icon: Megaphone },
+  { id: "contacts", label: "Contacts", icon: Users },
+  { id: "analytics", label: "Analytics", icon: BarChart3 },
+];
+
+const TOOL_NAV: { id: Tab; label: string; icon: typeof Link2 }[] = [
+  { id: "tracking", label: "Tracking", icon: Link2 },
+  { id: "webhooks", label: "Webhooks", icon: Webhook },
+  { id: "consent", label: "Consent", icon: ShieldCheck },
 ];
 
 const TITLES: Record<Tab, string> = {
@@ -122,6 +137,8 @@ const EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 export default function ClientDashboardPage() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [username, setUsername] = useState("demo");
   const [password, setPassword] = useState("demo-pass");
   const [token, setToken] = useState("");
@@ -1161,6 +1178,9 @@ export default function ClientDashboardPage() {
         </div>
         <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-10">
           <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EXPO }}>
+            <div className="mb-6 inline-flex items-center rounded-2xl bg-[#0b0b0b] px-4 py-2.5 shadow-lg ring-1 ring-white/15">
+              <img src="/unicorn-logo.webp" alt="Unicorn" className="h-7 w-auto object-contain" />
+            </div>
             <p className="cb-muted text-sm">Client portal</p>
             <h1 className="mt-1 text-[34px] font-semibold tracking-[-0.03em]">Sign in to send mail</h1>
             <p className="cb-muted mt-2 text-sm">Use your gateway username and password. No Postman needed.</p>
@@ -1204,109 +1224,180 @@ export default function ClientDashboardPage() {
         <i />
       </div>
 
-      <div className="relative mx-auto flex min-h-screen w-full max-w-[100rem] flex-col lg:h-full">
-        <div className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex justify-center lg:absolute lg:inset-x-auto lg:bottom-0 lg:left-5 lg:top-0 lg:items-center">
-          <nav
-            aria-label="Workspace tools"
-            className="relative flex gap-1 rounded-full bg-[var(--cb-dock)] p-1.5 text-[var(--cb-on-dock)] shadow-[0_20px_40px_-18px_rgba(10,20,30,.5)] lg:flex-col lg:p-2"
-          >
-            <DockBtn label="Compose" current={tab === "compose"} onClick={() => setTab("compose")}>
-              <Send size={18} />
-            </DockBtn>
-            <DockBtn label="Tracking" current={tab === "tracking"} onClick={() => setTab("tracking")}>
-              <Link2 size={18} />
-            </DockBtn>
-            <DockBtn label="Webhooks" current={tab === "webhooks"} onClick={() => setTab("webhooks")}>
-              <Webhook size={18} />
-            </DockBtn>
-            <DockBtn label="Consent" current={tab === "consent"} onClick={() => setTab("consent")}>
-              <ShieldCheck size={18} />
-            </DockBtn>
-            <DockBtn label="Contacts" current={tab === "contacts"} onClick={() => setTab("contacts")}>
-              <Users size={18} />
-            </DockBtn>
-            <span className="mx-1 my-2.5 w-px bg-white/15 lg:mx-2.5 lg:my-1 lg:h-px lg:w-auto" aria-hidden="true" />
-            <DockBtn label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-            </DockBtn>
-            <DockBtn
-              label="Sign out"
-              onClick={() => {
-                setToken("");
-                setProfile(null);
-                setResult(null);
-              }}
-            >
-              <LogOut size={18} />
-            </DockBtn>
-          </nav>
-        </div>
+      <div className="relative flex min-h-screen w-full lg:h-full">
+        {mobileNavOpen && (
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] lg:hidden"
+            onClick={() => setMobileNavOpen(false)}
+          />
+        )}
 
-        <motion.header
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-4 pb-3 pt-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:gap-5 lg:pb-5 lg:pl-[104px] lg:pr-7 lg:pt-[22px]"
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: EXPO }}
+        <aside
+          aria-label="Sidebar navigation"
+          className={cn(
+            "cb-sidebar fixed inset-y-0 left-0 z-50 flex flex-col justify-between transition-[width,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] lg:static lg:z-20 lg:translate-x-0",
+            mobileNavOpen ? "translate-x-0" : "-translate-x-full",
+            sidebarOpen ? "w-[264px]" : "w-[264px] lg:w-[78px]",
+          )}
         >
-          <button type="button" onClick={() => setTab("dashboard")} className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left">
-            <span className="grid h-10 w-10 flex-none place-items-center rounded-[13px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]">
-              <Mail size={18} />
-            </span>
-            <span className="grid min-w-0 leading-[1.2]">
-              <b className="truncate text-[17px] font-bold tracking-[-0.02em]">{profile.name}</b>
-              <small className="cb-muted whitespace-nowrap text-xs">@{profile.username} · {profile.trafficType}</small>
-            </span>
-          </button>
-          <div className="hidden min-w-0 max-w-full justify-self-center overflow-x-auto lg:block">
-            <nav aria-label="Primary" className="flex w-max rounded-full bg-[var(--cb-glass)] p-1 shadow-[inset_0_0_0_1px_var(--cb-rim)]">
-              {TOP_TABS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={tab === item.id ? "page" : undefined}
-                  onClick={() => setTab(item.id)}
-                  className={cn(
-                    "rounded-full px-4 py-2.5 text-[13.5px] font-semibold transition-colors",
-                    tab === item.id ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "hover:bg-[var(--cb-well)]",
-                  )}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </nav>
-          </div>
-          <div className="flex items-center gap-2.5 justify-self-end">
-            <div className="cb-well hidden items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-semibold sm:flex">
-              {profile.credits} credits
-            </div>
-            <span className="cb-av grid h-11 w-11 text-sm" title={profile.name}>
-              {initials}
-            </span>
-          </div>
-        </motion.header>
+          <div className={cn("flex items-center gap-2.5 border-b border-[var(--cb-line)] px-3.5 py-4", !sidebarOpen && "lg:flex-col lg:gap-3 lg:px-2")}>
+            <button
+              type="button"
+              onClick={() => {
+                setTab("dashboard");
+                setMobileNavOpen(false);
+              }}
+              className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left transition-opacity hover:opacity-85", !sidebarOpen && "lg:flex-none lg:justify-center")}
+              title={profile.name}
+            >
+              <span className={cn("flex flex-none items-center justify-center rounded-[13px] bg-[#0b0b0b] shadow-sm ring-1 ring-white/15", sidebarOpen ? "h-10 px-2.5" : "h-10 w-10 px-1.5")}>
+                <img src="/unicorn-logo.webp" alt="Unicorn" className={cn("object-contain", sidebarOpen ? "h-5 w-auto max-w-[92px]" : "h-3.5 w-auto max-w-[30px]")} />
+              </span>
+              <span className={cn("grid min-w-0 leading-[1.2]", !sidebarOpen && "lg:hidden")}>
+                <b className="truncate text-[14.5px] font-bold tracking-[-0.02em]">{profile.name}</b>
+                <small className="cb-muted truncate text-[11px]">@{profile.username} · {profile.trafficType}</small>
+              </span>
+            </button>
 
-        <main className="cb-scroll min-w-0 flex-1 px-4 pb-[160px] sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:pl-[104px] lg:pr-7 lg:pb-10">
-          <div className="mb-5 flex min-h-12 flex-wrap items-center gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.025em] lg:text-[clamp(28px,2.4vw,38px)]">{TITLES[tab]}</h1>
-            <div className="ml-auto inline-flex h-[34px] items-center gap-2 rounded-full bg-[var(--cb-mint)] px-3 text-[13.5px] font-semibold text-[#121212] shadow-[inset_0_0_0_1px_var(--cb-line)] [.cb[data-theme=dark]_&]:text-[var(--cb-text)] [.cb[data-theme=dark]_&]:shadow-none">
-              <span className="h-[7px] w-[7px] rounded-full bg-current" />
-              {busy ? "Working" : "Ready to send"}
-            </div>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((open) => !open)}
+              aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              className="hidden h-9 w-9 flex-none place-items-center rounded-xl text-[var(--cb-muted)] transition-colors hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)] lg:grid"
+            >
+              {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close sidebar"
+              className="grid h-9 w-9 flex-none place-items-center rounded-xl text-[var(--cb-muted)] transition-colors hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)] lg:hidden"
+            >
+              <X size={18} />
+            </button>
           </div>
 
-          <div className="mb-4 flex gap-2 overflow-x-auto lg:hidden">
-            {[...TOP_TABS, { id: "tracking" as const, label: "Tracking" }, { id: "webhooks" as const, label: "Webhooks" }, { id: "consent" as const, label: "Consent" }].map(
-              (item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={cn("cb-btn", tab === item.id && "cb-btn-ink")}
-                >
-                  {item.label}
-                </button>
-              ),
-            )}
+          <div className="cb-scroll flex-1 overflow-y-auto px-3 py-4">
+            <div className="grid gap-1">
+              {sidebarOpen && (
+                <p className="cb-faint mb-1 px-2.5 text-[11px] font-bold uppercase tracking-[0.08em]">
+                  Workspace
+                </p>
+              )}
+              {PRIMARY_NAV.map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <SidebarBtn
+                    key={item.id}
+                    label={item.label}
+                    active={active}
+                    collapsed={!sidebarOpen}
+                    onClick={() => {
+                      setTab(item.id);
+                      setMobileNavOpen(false);
+                    }}
+                  >
+                    <Icon size={18} />
+                  </SidebarBtn>
+                );
+              })}
+            </div>
+
+            <div className="my-4 h-px bg-[var(--cb-line)]" aria-hidden="true" />
+
+            <div className="grid gap-1">
+              {sidebarOpen && (
+                <p className="cb-faint mb-1 px-2.5 text-[11px] font-bold uppercase tracking-[0.08em]">
+                  Tools
+                </p>
+              )}
+              {TOOL_NAV.map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <SidebarBtn
+                    key={item.id}
+                    label={item.label}
+                    active={active}
+                    collapsed={!sidebarOpen}
+                    onClick={() => {
+                      setTab(item.id);
+                      setMobileNavOpen(false);
+                    }}
+                  >
+                    <Icon size={18} />
+                  </SidebarBtn>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid gap-2 border-t border-[var(--cb-line)] p-3">
+            <div
+              className={cn(
+                "flex items-center gap-2.5 rounded-2xl bg-[var(--cb-well)] p-2.5",
+                !sidebarOpen && "lg:justify-center lg:p-2",
+              )}
+              title={`${profile.name} · ${profile.credits} credits`}
+            >
+              <span className="cb-av grid h-9 w-9 text-xs">{initials}</span>
+              <div className={cn("min-w-0 flex-1 leading-tight", !sidebarOpen && "lg:hidden")}>
+                <div className="truncate text-[13px] font-semibold">{profile.name}</div>
+                <div className="cb-muted text-[11.5px] font-medium">{profile.credits} credits</div>
+              </div>
+            </div>
+
+            <div className={cn("grid gap-1", sidebarOpen ? "grid-cols-2" : "lg:grid-cols-1")}>
+              <SidebarBtn
+                label={theme === "dark" ? "Light" : "Dark"}
+                collapsed={!sidebarOpen}
+                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              >
+                {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+              </SidebarBtn>
+              <SidebarBtn
+                label="Sign out"
+                collapsed={!sidebarOpen}
+                onClick={() => {
+                  setToken("");
+                  setProfile(null);
+                  setResult(null);
+                  setMobileNavOpen(false);
+                }}
+              >
+                <LogOut size={17} />
+              </SidebarBtn>
+            </div>
+          </div>
+        </aside>
+
+        <main className="cb-scroll min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:py-7">
+          <div className="mb-6 flex min-h-11 flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation"
+                className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--cb-glass-2)] text-[var(--cb-text)] shadow-[inset_0_0_0_1px_var(--cb-line)] lg:hidden"
+              >
+                <Menu size={18} />
+              </button>
+              <h1 className="text-[26px] font-semibold tracking-[-0.025em] sm:text-[30px] lg:text-[34px]">{TITLES[tab]}</h1>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="cb-well inline-flex h-[34px] items-center rounded-full px-3 text-[12.5px] font-semibold lg:hidden">
+                {profile.credits} credits
+              </div>
+              <div className="inline-flex h-[34px] items-center gap-2 rounded-full bg-[var(--cb-glass-2)] px-3.5 text-[13px] font-semibold text-[var(--cb-text)] shadow-[inset_0_0_0_1px_var(--cb-line)] backdrop-blur-md">
+                <span className={cn("h-[7px] w-[7px] rounded-full", busy ? "bg-[var(--cb-warn)]" : "bg-[var(--cb-up)]")} />
+                {busy ? "Working" : "Ready to send"}
+              </div>
+            </div>
           </div>
 
           <AnimatePresence mode="wait">
@@ -1834,7 +1925,7 @@ export default function ClientDashboardPage() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.98 }}
             >
-              <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-[var(--cb-mint)] text-[#14202a]">
+              <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-[var(--cb-on-pill)] text-[var(--cb-pill)]">
                 <Check size={14} strokeWidth={2.4} />
               </span>
               {toast}
@@ -1846,21 +1937,36 @@ export default function ClientDashboardPage() {
   );
 }
 
-function DockBtn({
+function SidebarBtn({
   label,
-  current,
+  active,
+  collapsed,
   onClick,
   children,
 }: {
   label: string;
-  current?: boolean;
+  active?: boolean;
+  collapsed?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
   return (
-    <button type="button" className="cb-dock-btn" aria-label={label} aria-current={current ? "page" : undefined} onClick={onClick}>
-      {children}
-      <span className="cb-tipr">{label}</span>
+    <button
+      type="button"
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      title={collapsed ? label : undefined}
+      onClick={onClick}
+      className={cn(
+        "group relative flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[13.5px] font-semibold transition-all duration-150",
+        collapsed && "lg:justify-center lg:px-0",
+        active
+          ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)] shadow-sm"
+          : "text-[var(--cb-muted)] hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]",
+      )}
+    >
+      <span className="flex-none">{children}</span>
+      <span className={cn("truncate", collapsed && "lg:hidden")}>{label}</span>
     </button>
   );
 }

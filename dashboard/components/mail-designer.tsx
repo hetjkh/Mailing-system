@@ -43,7 +43,7 @@ export type SavedTemplate = {
   text: string;
 };
 
-export type LayoutId = "welcome" | "account" | "update" | "newsletter";
+export type LayoutId = "welcome" | "otp" | "promo" | "invoice" | "account" | "event" | "update" | "newsletter";
 
 export type MailDesign = {
   name: string;
@@ -81,10 +81,14 @@ export type MailDesign = {
 const META = "<!--mail-design:";
 
 export const LAYOUTS: { id: LayoutId; label: string; hint: string }[] = [
-  { id: "welcome", label: "Welcome", hint: "Big image, heading, and link" },
-  { id: "account", label: "Account notice", hint: "Logo, title, and account badge" },
-  { id: "update", label: "Service update", hint: "Logo and paragraphs with links" },
-  { id: "newsletter", label: "Newsletter", hint: "Header, message, and button" },
+  { id: "welcome", label: "Welcome & Onboarding", hint: "Hero graphic, greeting, and CTA" },
+  { id: "otp", label: "OTP / Verification", hint: "High-contrast 6-digit code box" },
+  { id: "promo", label: "Promotional Offer", hint: "Spotlight banner, offer, and CTA" },
+  { id: "invoice", label: "Receipt & Order", hint: "Order summary, total, and button" },
+  { id: "account", label: "Account Security", hint: "User badge and security notice" },
+  { id: "event", label: "Event / Webinar", hint: "Date badge, invite, and RSVP" },
+  { id: "update", label: "Service Update", hint: "Clean editorial notice with links" },
+  { id: "newsletter", label: "Newsletter", hint: "Accent header, story, and button" },
 ];
 
 const FONTS = [
@@ -100,7 +104,7 @@ export function presetDesign(layout: LayoutId): MailDesign {
     name: "",
     layout,
     subject: "",
-    brand: "Your brand",
+    brand: "Unicorn",
     logoUrl: "",
     logoImage: "",
     mainImage: "",
@@ -109,21 +113,21 @@ export function presetDesign(layout: LayoutId): MailDesign {
     extraImageWidth: 420,
     heading: "",
     highlight: "",
-    highlightUrl: "https://example.com",
+    highlightUrl: "https://theunicorn.global",
     greeting: "",
     body: "",
     buttonLabel: "Learn more",
-    buttonUrl: "https://example.com",
+    buttonUrl: "https://theunicorn.global",
     showButton: false,
     showBadge: false,
     badgeText: "{{email}}",
-    showIllustration: true,
+    showIllustration: false,
     footer: "",
-    accent: "#1a73e8",
-    background: "#f1f3f4",
+    accent: "#111827",
+    background: "#f4f4f5",
     card: "#ffffff",
-    textColor: "#202124",
-    align: "center",
+    textColor: "#18181b",
+    align: "left",
     includeFooter: "no",
     fontFamily: "Arial,Helvetica,sans-serif",
     headingSize: 26,
@@ -133,30 +137,128 @@ export function presetDesign(layout: LayoutId): MailDesign {
     return {
       ...base,
       name: "Welcome email",
-      subject: "Welcome to your free plan",
-      brand: "Dessin Foundry",
-      heading: "Welcome to your free plan for",
-      highlight: "dessinfoundry.com!",
-      highlightUrl: "https://dessinfoundry.com",
-      body: "Get familiar with our documentation, tools, and features available now.",
-      accent: "#f26b1d",
-      background: "#ffffff",
+      subject: "Welcome to {{brand}} — your workspace is ready",
+      brand: "Unicorn",
+      heading: "Welcome aboard, {{name}}",
+      highlight: "Workspace Activated",
+      highlightUrl: "https://emg.theunicorn.global",
+      greeting: "Your high-throughput email infrastructure is ready.",
+      body: "**1. Authenticate your domain** — Add SPF & DKIM records for maximum inbox placement.\n**2. Connect via API or SMTP** — Use your tenant credentials for instant delivery.\n**3. Monitor live telemetry** — Track opens, bounces, and webhooks in real time.",
+      showButton: true,
+      buttonLabel: "Open Client Portal",
+      buttonUrl: "https://emg.theunicorn.global/client",
+      footer: "Unicorn Email Gateway · Need help? Reply to this email anytime.",
+      accent: "#111827",
+      background: "#f4f4f5",
+      align: "left",
+      headingSize: 26,
+    };
+  }
+  if (layout === "otp") {
+    return {
+      ...base,
+      name: "OTP verification",
+      subject: "Your verification code is {{code}}",
+      brand: "Unicorn Security",
+      heading: "Confirm your sign-in",
+      highlight: "{{code}}",
+      highlightUrl: "",
+      greeting: "Hello {{name}},",
+      body: "Enter the 6-digit verification code above to finish signing in. This code expires in **10 minutes**.\n\nIf you did not request this code, you can safely ignore this message.",
+      showBadge: true,
+      badgeText: "{{email}}",
+      footer: "For your protection, never share this verification code with anyone.",
+      accent: "#0f766e",
+      background: "#f4f4f5",
       align: "center",
+      headingSize: 24,
+    };
+  }
+  if (layout === "promo") {
+    return {
+      ...base,
+      name: "Promotional offer",
+      subject: "Unlock 25% off your annual plan — limited time",
+      brand: "Unicorn",
+      heading: "Scale your delivery for 25% less",
+      highlight: "CODE: UNICORN25",
+      highlightUrl: "https://emg.theunicorn.global",
+      greeting: "Hi {{name}},",
+      body: "Upgrade to an annual plan this week to unlock **dedicated IP pools**, priority transactional queues, and unlimited team templates.\n\nOffer valid through Friday at midnight UTC.",
+      showButton: true,
+      buttonLabel: "Claim 25% Off",
+      buttonUrl: "https://emg.theunicorn.global",
+      footer: "You received this offer as a Unicorn workspace member · Unsubscribe anytime.",
+      accent: "#4f46e5",
+      background: "#f4f4f5",
+      align: "center",
+      headingSize: 28,
+    };
+  }
+  if (layout === "invoice") {
+    return {
+      ...base,
+      name: "Order receipt",
+      subject: "Payment receipt for Order #{{orderId}}",
+      brand: "Unicorn Billing",
+      heading: "Payment received",
+      highlight: "{{amount}}",
+      highlightUrl: "https://emg.theunicorn.global",
+      greeting: "Thank you for your payment, {{name}}.",
+      body: "**Order ID:** #{{orderId}}\n**Payment Status:** Paid in full\n**Billing Account:** {{email}}\n\nA PDF copy of your tax invoice is available in your billing portal.",
+      showBadge: true,
+      badgeText: "{{email}}",
+      showButton: true,
+      buttonLabel: "Download Invoice",
+      buttonUrl: "https://emg.theunicorn.global",
+      footer: "Unicorn Billing Desk · Questions? Contact billing@theunicorn.global.",
+      accent: "#111827",
+      background: "#f4f4f5",
+      align: "left",
+      headingSize: 24,
+    };
+  }
+  if (layout === "event") {
+    return {
+      ...base,
+      name: "Event invite",
+      subject: "You're invited: High-Volume Delivery Architecture Live",
+      brand: "Unicorn Events",
+      heading: "High-Volume Delivery Live",
+      highlight: "Thursday · 2:00 PM UTC",
+      highlightUrl: "https://emg.theunicorn.global",
+      greeting: "Hi {{name}},",
+      body: "Join our systems engineering team for a 30-minute walkthrough covering **sub-second OTP routing**, real-time delivery webhooks, and deliverability best practices.\n\nSeats are limited — reserve your spot below.",
+      showButton: true,
+      buttonLabel: "Reserve My Seat",
+      buttonUrl: "https://emg.theunicorn.global",
+      footer: "Can't attend live? Register anyway and we'll send the recording.",
+      accent: "#be185d",
+      background: "#f4f4f5",
+      align: "center",
+      headingSize: 26,
     };
   }
   if (layout === "account") {
     return {
       ...base,
       name: "Account notice",
-      subject: "You shared some account data with a connected app",
-      brand: "Your brand",
-      heading: "Keep track of your account data",
-      body: "You shared some account data with a connected app. You can review this access at any time from your account settings.",
+      subject: "Security alert: new sign-in to your account",
+      brand: "Unicorn Security",
+      heading: "New sign-in detected",
+      highlight: "Security Notice",
+      highlightUrl: "https://emg.theunicorn.global",
+      greeting: "Hello {{name}},",
+      body: "A new sign-in or API key access was recorded on your account. If this was you, no further action is needed.\n\nIf you don't recognize this activity, review your active sessions and rotate your credentials immediately.",
       showBadge: true,
       badgeText: "{{email}}",
-      showIllustration: true,
-      accent: "#4285f4",
-      align: "center",
+      showButton: true,
+      buttonLabel: "Review Activity",
+      buttonUrl: "https://emg.theunicorn.global",
+      footer: "Automated security alert from Unicorn Email Gateway.",
+      accent: "#b91c1c",
+      background: "#f4f4f5",
+      align: "left",
       headingSize: 24,
     };
   }
@@ -164,13 +266,15 @@ export function presetDesign(layout: LayoutId): MailDesign {
     return {
       ...base,
       name: "Service update",
-      subject: "Quarterly reminder about our Terms of Service and Privacy Policy",
-      brand: "Your brand",
-      heading: "",
+      subject: "Important update to our Terms of Service & Privacy Policy",
+      brand: "Unicorn Trust",
+      heading: "Updated Terms & Privacy Policy",
+      greeting: "Hello {{name}},",
       body:
-        "This email is a quarterly reminder that your use of our service is subject to the [Terms of Service](https://example.com/terms), [Community Guidelines](https://example.com/guidelines) and our [Privacy Policy](https://example.com/privacy). While our Terms of Service remain a legal document, we've done our best to make them easy to understand.\n\nThe [Community Guidelines](https://example.com/guidelines), which are part of our [Terms of Service](https://example.com/terms), aim to make our service a safer community while giving creators the freedom to share a broad range of experiences and perspectives.",
-      showIllustration: false,
-      accent: "#1a73e8",
+        "We've updated our [Terms of Service](https://theunicorn.global/terms), [Acceptable Use Policy](https://theunicorn.global/aup), and [Privacy Policy](https://theunicorn.global/privacy) to make our data-handling commitments clearer.\n\nNo action is required on your part — these updates take effect automatically next month.",
+      footer: "Mandatory service notice for active Unicorn account holders.",
+      accent: "#0369a1",
+      background: "#f4f4f5",
       align: "left",
       headingSize: 24,
     };
@@ -178,15 +282,21 @@ export function presetDesign(layout: LayoutId): MailDesign {
   return {
     ...base,
     name: "Newsletter",
-    subject: "News from your brand",
-    heading: "Something new for you",
-    body: "Write your announcement here. Use a blank line to start a new paragraph, and [link text](https://example.com) to add a link.",
+    subject: "Monthly Digest: What's new at Unicorn",
+    brand: "Unicorn Dispatch",
+    heading: "What's new this month",
+    highlight: "Monthly Release Notes",
+    highlightUrl: "https://emg.theunicorn.global",
+    greeting: "Hi {{name}},",
+    body: "Here is a quick roundup of our newest delivery optimizations, template designer upgrades, and webhook improvements.\n\nExplore the full release notes or view [our API changelog](https://emg.theunicorn.global) for every detail.",
     showButton: true,
-    buttonLabel: "Read more",
-    showIllustration: false,
-    accent: "#121212",
+    buttonLabel: "Read Full Issue",
+    buttonUrl: "https://emg.theunicorn.global",
+    footer: "Unicorn Monthly Dispatch · Manage email preferences anytime.",
+    accent: "#111827",
+    background: "#f4f4f5",
     align: "left",
-    headingSize: 24,
+    headingSize: 25,
   };
 }
 
@@ -250,97 +360,124 @@ function imageTag(cid: string, dataUrl: string, width: number, preview: boolean,
   return `<img src="${src}" alt="" width="${width}"${editable ? ` data-image="${field}"` : ""} style="display:block;margin:${margin};max-width:100%;height:auto;border:0;border-radius:8px;${editable ? "cursor:pointer;" : ""}">`;
 }
 
-function illustration(design: MailDesign, accent: string, preview: boolean, editable: boolean) {
+function illustration(design: MailDesign, _accent: string, preview: boolean, editable: boolean) {
   if (design.mainImage) {
-    return imageTag("design-main", design.mainImage, design.mainImageWidth || 320, preview, "mainImage", editable, design.layout === "account" ? "18px auto 8px" : "8px auto 28px");
+    return imageTag("design-main", design.mainImage, design.mainImageWidth || 320, preview, "mainImage", editable, "12px auto 22px");
   }
   if (!design.showIllustration) {
     return editable
-      ? `<div data-image="mainImage" style="margin:8px auto 24px;padding:18px;border:1px dashed #c9ccd1;border-radius:12px;text-align:center;font-family:Arial,sans-serif;font-size:13px;color:#80868b;cursor:pointer;">+ Click to add an image</div>`
+      ? `<div data-image="mainImage" style="margin:12px auto 20px;padding:14px;border:1px dashed #d4d4d8;border-radius:10px;text-align:center;font-family:Arial,sans-serif;font-size:12px;color:#71717a;cursor:pointer;">+ Click to add an optional hero image</div>`
       : "";
-  }
-  if (design.layout === "welcome") {
-    return `<table role="presentation" cellpadding="0" cellspacing="0" align="center"${editable ? ' data-image="mainImage" style="margin:8px auto 28px;cursor:pointer;"' : ' style="margin:8px auto 28px;"'}><tr>
-      <td style="width:260px;height:170px;border-radius:90px;background:${accent};background-image:linear-gradient(120deg,${accent},#ffb35c);text-align:center;vertical-align:middle;">
-        <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="background:#ffffff;border-radius:10px;border-top:18px solid #ffffff;">
-          <tr><td style="padding:16px 22px 20px;">
-            <div style="height:8px;width:150px;border-radius:4px;background:#f4c7a8;margin:0 0 10px;"></div>
-            <div style="height:8px;width:130px;border-radius:4px;background:#f4c7a8;margin:0 0 10px;"></div>
-            <div style="height:8px;width:150px;border-radius:4px;background:#f4c7a8;margin:0 0 10px;"></div>
-            <div style="height:8px;width:110px;border-radius:4px;background:#f4c7a8;"></div>
-          </td></tr>
-        </table>
-      </td></tr></table>`;
-  }
-  if (design.layout === "account") {
-    return `<table role="presentation" cellpadding="0" cellspacing="0" align="center"${editable ? ' data-image="mainImage" style="margin:18px auto 8px;cursor:pointer;"' : ' style="margin:18px auto 8px;"'}><tr>
-      <td style="width:120px;height:150px;border:2px solid #d7dbe0;border-radius:18px;text-align:center;vertical-align:middle;background:#ffffff;">
-        <div style="width:54px;height:54px;border-radius:27px;background:#e8f0fe;margin:0 auto 10px;line-height:54px;font-size:24px;color:#5f6368;">&#9679;</div>
-        <div style="width:34px;height:34px;border-radius:17px;background:${accent};margin:0 auto;color:#ffffff;line-height:34px;font-family:Arial,sans-serif;font-weight:bold;">${escapeHtml(design.brand.trim().slice(0, 1).toUpperCase() || "A")}</div>
-      </td></tr></table>`;
   }
   return "";
 }
 
-function logo(design: MailDesign, accent: string, font: string, preview: boolean, editable: boolean) {
-  if (design.layout === "welcome") return "";
-  const margin = design.align === "center" ? "0 auto 22px" : "0 0 22px";
-  if (design.logoImage) {
-    return `<img src="${preview ? design.logoImage : "cid:design-logo"}" alt="${escapeHtml(design.brand)}" height="40"${editable ? ' data-image="logoImage"' : ""} style="display:block;margin:${margin};height:40px;width:auto;border:0;${editable ? "cursor:pointer;" : ""}">`;
+function unicornHeader(design: MailDesign, accent: string, font: string, preview: boolean, editable: boolean) {
+  const logoSrc = design.logoImage
+    ? preview
+      ? design.logoImage
+      : "cid:design-logo"
+    : design.logoUrl.trim() && /^https?:\/\//i.test(design.logoUrl.trim())
+      ? safeUrl(design.logoUrl)
+      : preview
+        ? "/unicorn-logo.webp"
+        : "https://emg.theunicorn.global/unicorn-logo.webp";
+
+  const isHero = design.layout === "welcome" || design.layout === "promo" || design.layout === "event" || design.layout === "newsletter";
+  const tagText =
+    design.layout === "otp"
+      ? "VERIFICATION"
+      : design.layout === "invoice"
+        ? "RECEIPT"
+        : design.layout === "account"
+          ? "SECURITY"
+          : design.layout === "update"
+            ? "NOTICE"
+            : "";
+
+  if (isHero) {
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0b0b;background-image:linear-gradient(135deg,#09090b 0%,#18181b 100%);">
+      <tr>
+        <td style="padding:26px 36px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <tr>
+              <td align="left" style="vertical-align:middle;">
+                <img src="${logoSrc}" alt="${escapeHtml(design.brand)}" height="28"${editable ? ' data-image="logoImage"' : ""} style="display:block;height:28px;width:auto;border:0;${editable ? "cursor:pointer;" : ""}">
+              </td>
+              <td align="right" style="vertical-align:middle;">
+                <span${editAttr("brand", editable)} style="font-family:${font};font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#a1a1aa;">${escapeHtml(design.brand)}</span>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>`;
   }
-  if (design.logoUrl.trim() && /^https?:\/\//i.test(design.logoUrl.trim())) {
-    return `<img src="${safeUrl(design.logoUrl)}" alt="${escapeHtml(design.brand)}" height="40" style="display:block;margin:${margin};height:40px;width:auto;border:0;">`;
-  }
-  if (design.layout === "account") {
-    return `<div${editable ? ' data-image="logoImage"' : ""} style="width:48px;height:48px;border-radius:24px;margin:${margin};background:#ffffff;border:1px solid #e3e6ea;text-align:center;line-height:48px;font-family:${font};font-size:26px;font-weight:700;color:${accent};${editable ? "cursor:pointer;" : ""}">${escapeHtml(design.brand.trim().slice(0, 1).toUpperCase() || "A")}</div>`;
-  }
-  return `<p${editAttr("brand", editable)} style="margin:0 0 22px;font-family:${font};font-size:24px;font-weight:700;color:${safeColor(design.textColor, "#202124")};text-align:${design.align};"><span style="display:inline-block;width:30px;height:22px;border-radius:6px;background:${accent};vertical-align:middle;margin-right:8px;"></span>${escapeHtml(design.brand)}</p>`;
+
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0b0b;border-bottom:3px solid ${accent};">
+    <tr>
+      <td style="padding:18px 36px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          <tr>
+            <td align="left" style="vertical-align:middle;">
+              <img src="${logoSrc}" alt="${escapeHtml(design.brand)}" height="24"${editable ? ' data-image="logoImage"' : ""} style="display:block;height:24px;width:auto;border:0;${editable ? "cursor:pointer;" : ""}">
+            </td>
+            <td align="right" style="vertical-align:middle;">
+              <span${editAttr("brand", editable)} style="display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,0.1);font-family:${font};font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#e4e4e7;">${escapeHtml(tagText || design.brand)}</span>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>`;
 }
 
 export function renderDesign(design: MailDesign, options: { preview?: boolean; editable?: boolean } = {}): { html: string; text: string } {
   const preview = Boolean(options.preview);
   const editable = Boolean(options.editable);
-  const accent = safeColor(design.accent, "#1a73e8");
-  const background = safeColor(design.background, "#ffffff");
+  const accent = safeColor(design.accent, "#111827");
+  const background = safeColor(design.background, "#f4f4f5");
   const card = safeColor(design.card, "#ffffff");
-  const color = safeColor(design.textColor, "#202124");
+  const color = safeColor(design.textColor, "#18181b");
   const align = design.align === "left" ? "left" : "center";
   const font = FONTS.some((item) => item.value === design.fontFamily) ? design.fontFamily : "Arial,Helvetica,sans-serif";
   const headingSize = Math.min(48, Math.max(16, Number(design.headingSize) || 26));
 
   const heading =
     design.heading.trim() || editable
-      ? `<h1${editAttr("heading", editable)} style="margin:0 0 6px;font-family:${font};font-size:${headingSize}px;line-height:1.3;font-weight:700;color:${design.heading.trim() ? color : "#9aa0a6"};text-align:${align};">${design.heading.trim() ? inline(design.heading, accent) : "Click to add a heading"}</h1>`
+      ? `<h1${editAttr("heading", editable)} style="margin:0 0 10px;font-family:${font};font-size:${headingSize}px;line-height:1.25;letter-spacing:-0.02em;font-weight:700;color:${design.heading.trim() ? color : "#a1a1aa"};text-align:${align};">${design.heading.trim() ? inline(design.heading, accent) : "Click to add a heading"}</h1>`
       : "";
   const highlight = design.highlight.trim()
-    ? `<p style="margin:0 0 18px;font-family:${font};font-size:${headingSize}px;line-height:1.3;font-weight:700;text-align:${align};"><a href="${safeUrl(design.highlightUrl)}"${editAttr("highlight", editable)} style="color:${accent};text-decoration:underline;">${escapeHtml(design.highlight)}</a></p>`
+    ? design.layout === "otp"
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:18px ${align === "center" ? "auto" : "0"} 22px;"><tr><td style="border-radius:12px;background:#f4f4f5;border:1.5px solid #e4e4e7;padding:18px 34px;font-family:'Courier New',Courier,monospace;font-size:32px;font-weight:800;letter-spacing:0.26em;color:#09090b;text-align:center;"${editAttr("highlight", editable)}>${escapeHtml(design.highlight)}</td></tr></table>`
+      : design.layout === "invoice"
+        ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:12px ${align === "center" ? "auto" : "0"} 20px;width:100%;"><tr><td style="border-radius:12px;background:#fafafa;border:1px solid #e4e4e7;padding:16px 20px;font-family:${font};"><div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#71717a;margin-bottom:4px;">Amount Paid</div><div${editAttr("highlight", editable)} style="font-size:30px;font-weight:800;letter-spacing:-0.02em;color:#09090b;">${escapeHtml(design.highlight)}</div></td></tr></table>`
+        : design.layout === "event" || design.layout === "promo" || design.layout === "welcome" || design.layout === "account" || design.layout === "newsletter"
+          ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:4px ${align === "center" ? "auto" : "0"} 18px;"><tr><td style="border-radius:999px;background:${accent};padding:6px 14px;font-family:${font};font-size:12px;font-weight:700;letter-spacing:0.04em;color:#ffffff;"${editAttr("highlight", editable)}>${escapeHtml(design.highlight)}</td></tr></table>`
+          : `<p style="margin:0 0 18px;font-family:${font};font-size:${headingSize}px;line-height:1.3;font-weight:700;text-align:${align};"><a href="${safeUrl(design.highlightUrl)}"${editAttr("highlight", editable)} style="color:${accent};text-decoration:underline;">${escapeHtml(design.highlight)}</a></p>`
     : "";
   const greeting = design.greeting.trim()
-    ? `<p${editAttr("greeting", editable)} style="margin:0 0 14px;font-family:${font};font-size:15px;color:${color};text-align:${align};">${inline(design.greeting, accent)}</p>`
+    ? `<p${editAttr("greeting", editable)} style="margin:0 0 14px;font-family:${font};font-size:15px;font-weight:600;color:${color};text-align:${align};">${inline(design.greeting, accent)}</p>`
     : "";
   const badge = design.showBadge
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:0 0 18px;"><tr><td style="border:1px solid #dadce0;border-radius:18px;padding:6px 14px;font-family:${font};font-size:13px;color:${color};"><span style="display:inline-block;width:18px;height:18px;border-radius:9px;background:#7b3fc4;color:#ffffff;text-align:center;line-height:18px;font-size:11px;margin-right:8px;vertical-align:middle;">${escapeHtml((design.badgeText.replace(/\{\{.*?\}\}/g, "") || "a").trim().slice(0, 1).toUpperCase() || "A")}</span><span${editAttr("badgeText", editable)}>${escapeHtml(design.badgeText)}</span></td></tr></table><div style="border-top:1px solid #e8eaed;margin:4px 0 22px;"></div>`
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:0 0 18px;"><tr><td style="background:#fafafa;border:1px solid #e4e4e7;border-radius:999px;padding:5px 14px;font-family:${font};font-size:12.5px;color:#3f3f46;"><span style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#09090b;color:#ffffff;text-align:center;line-height:16px;font-size:10px;font-weight:700;margin-right:8px;vertical-align:middle;">${escapeHtml((design.badgeText.replace(/\{\{.*?\}\}/g, "") || "u").trim().slice(0, 1).toUpperCase() || "U")}</span><span${editAttr("badgeText", editable)}>${escapeHtml(design.badgeText)}</span></td></tr></table>`
     : "";
   const button =
     design.showButton && design.buttonLabel.trim()
-      ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:10px 0 18px;"><tr><td style="border-radius:8px;background:${accent};"><a href="${safeUrl(design.buttonUrl)}"${editAttr("buttonLabel", editable)} style="display:inline-block;padding:12px 24px;font-family:${font};font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(design.buttonLabel)}</a></td></tr></table>`
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:14px 0 20px;"><tr><td style="border-radius:10px;background:#09090b;"><a href="${safeUrl(design.buttonUrl)}"${editAttr("buttonLabel", editable)} style="display:inline-block;padding:13px 26px;font-family:${font};font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(design.buttonLabel)}</a></td></tr></table>`
       : "";
   const extra = design.extraImage
     ? imageTag("design-extra", design.extraImage, design.extraImageWidth || 420, preview, "extraImage", editable, "18px auto")
     : editable
-      ? `<div data-image="extraImage" style="margin:18px auto 0;padding:14px;border:1px dashed #c9ccd1;border-radius:12px;text-align:center;font-family:Arial,sans-serif;font-size:13px;color:#80868b;cursor:pointer;">+ Click to add an image below the message</div>`
+      ? `<div data-image="extraImage" style="margin:18px auto 0;padding:14px;border:1px dashed #d4d4d8;border-radius:10px;text-align:center;font-family:Arial,sans-serif;font-size:12px;color:#71717a;cursor:pointer;">+ Click to add an image below the message</div>`
       : "";
   const footer =
     design.footer.trim() || editable
-      ? `<p${editAttr("footer", editable)} style="margin:24px 0 0;font-family:${font};font-size:12px;line-height:1.5;color:${design.footer.trim() ? "#6b7280" : "#bdc1c6"};text-align:${align};">${design.footer.trim() ? inline(design.footer, accent) : "Click to add a footer note"}</p>`
+      ? `<div style="border-top:1px solid #e4e4e7;margin:24px 0 16px;"></div><p${editAttr("footer", editable)} style="margin:0;font-family:${font};font-size:12px;line-height:1.5;color:${design.footer.trim() ? "#71717a" : "#a1a1aa"};text-align:${align};">${design.footer.trim() ? inline(design.footer, accent) : "Click to add a footer note"}</p>`
       : "";
 
-  const top = design.layout === "welcome" ? illustration(design, accent, preview, editable) : logo(design, accent, font, preview, editable);
-  const bottom = design.layout === "welcome" ? "" : illustration(design, accent, preview, editable);
-  const band =
-    design.layout === "newsletter"
-      ? `<div style="height:6px;background:${accent};border-radius:8px 8px 0 0;font-size:0;line-height:0;">&nbsp;</div>`
-      : "";
+  const headerBlock = unicornHeader(design, accent, font, preview, editable);
+  const heroIllustration = illustration(design, accent, preview, editable);
 
   const editStyle = editable
     ? `<style>
@@ -356,18 +493,16 @@ a[data-edit]{cursor:text}
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(design.subject)}</title>${editStyle}</head>
 <body style="margin:0;padding:0;background:${background};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${background};"><tr><td align="center" style="padding:32px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:${card};border-radius:8px;">
-${band ? `<tr><td>${band}</td></tr>` : ""}
-<tr><td style="padding:32px 36px;">
-${top}
-${heading}
-${highlight}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:${card};border-radius:16px;border:1px solid #e4e4e7;box-shadow:0 16px 40px -18px rgba(9,9,11,0.18);overflow:hidden;">
+<tr><td>${headerBlock}</td></tr>
+<tr><td style="padding:32px 36px 34px;">
+${heroIllustration}
+${design.layout === "welcome" || design.layout === "promo" || design.layout === "event" || design.layout === "account" || design.layout === "newsletter" ? `${highlight}${heading}` : `${heading}${highlight}`}
 ${badge}
 ${greeting}
 ${paragraphs(design.body, accent, color, design.layout === "update" ? "left" : align, font, editable)}
 ${button}
 ${extra}
-${bottom}
 ${footer}
 </td></tr></table>
 </td></tr></table>
