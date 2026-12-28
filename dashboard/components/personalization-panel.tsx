@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, Upload, X } from "lucide-react";
 import { readRecipientFile, recipientEmail, type RecipientRow } from "@/lib/recipient-list";
+import { sampleCsvHref } from "@/lib/sample-csv";
 import {
   columnsAsVariables,
   defaultVariables,
@@ -105,12 +106,10 @@ export function PersonalizationPanel({
           </label>
           <a
             className="text-sm font-semibold underline underline-offset-4"
-            href={`data:text/csv;charset=utf-8,${encodeURIComponent(
-              "email,name,company name,price\nalex@example.com,Alex,Northwind Traders,1200\nsam@example.com,Sam,Contoso,850\n",
-            )}`}
+            href={sampleCsvHref("personalized", 100)}
             download="personalized-list-sample.csv"
           >
-            Sample list
+            Sample list (100 rows)
           </a>
         </div>
       </div>

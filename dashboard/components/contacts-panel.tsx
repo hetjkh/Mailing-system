@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { sampleCsvHref } from "@/lib/sample-csv";
 import {
   Ban,
   Check,
@@ -496,12 +497,10 @@ function ListsSection({
           </label>
           <a
             className="text-sm font-semibold underline underline-offset-4"
-            href={`data:text/csv;charset=utf-8,${encodeURIComponent(
-              "email,name,company,city,customer type,tags,attachment\nalex@example.com,Alex,Northwind Traders,Riyadh,Business,vip,invoice-alex.pdf\nsam@example.com,Sam,Contoso,Jeddah,Retail,newsletter,invoice-sam.pdf\njordan@example.com,Jordan,Northwind Traders,Riyadh,Retail,vip;newsletter,invoice-jordan.pdf\n",
-            )}`}
+            href={sampleCsvHref("contacts", 100)}
             download="contacts-sample.csv"
           >
-            Sample list
+            Sample list (100 rows)
           </a>
         </div>
       </div>

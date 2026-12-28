@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { gateway, type Json } from "@/lib/api";
+import { sampleCsvHref } from "@/lib/sample-csv";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Count } from "@/components/ui/count";
@@ -1728,10 +1729,10 @@ export default function ClientDashboardPage() {
                             </label>
                             <a
                               className="cb-btn cb-btn-ghost text-xs"
-                              href={`data:text/csv;charset=utf-8,${encodeURIComponent("email,name,copies\nuser1@example.com,Alex,1\nuser2@example.com,Sam,2\n")}`}
+                              href={sampleCsvHref("recipient", 100)}
                               download="recipient-list-sample.csv"
                             >
-                              Download sample CSV
+                              Download sample CSV (100 rows)
                             </a>
                           </div>
                         </div>
