@@ -344,13 +344,13 @@ function paragraphs(value: string, accent: string, color: string, align: string,
     .filter(Boolean);
   if (!parts.length) {
     return editable
-      ? `<p${editAttr("body", true)} style="margin:0 0 16px;font-family:${font};font-size:14px;line-height:1.6;color:#9aa0a6;text-align:${align};">Click to write your message</p>`
+      ? `<p${editAttr("body", true)} style="margin:0 0 18px;font-family:${font};font-size:15px;line-height:1.68;color:#9aa0a6;text-align:${align};">Click to write your message</p>`
       : "";
   }
   return `<div${editAttr("body", editable)}>${parts
     .map(
       (part) =>
-        `<p style="margin:0 0 16px;font-family:${font};font-size:14px;line-height:1.6;color:${color};text-align:${align};">${inline(part, accent).replaceAll("\n", "<br>")}</p>`,
+        `<p style="margin:0 0 18px;font-family:${font};font-size:15px;line-height:1.68;color:${color};text-align:${align};">${inline(part, accent).replaceAll("\n", "<br>")}</p>`,
     )
     .join("")}</div>`;
 }
@@ -379,54 +379,61 @@ function unicornHeader(design: MailDesign, accent: string, font: string, preview
       : "cid:design-logo"
     : design.logoUrl.trim() && /^https?:\/\//i.test(design.logoUrl.trim())
       ? safeUrl(design.logoUrl)
-      : preview
-        ? "/unicorn-logo.webp"
-        : "https://emg.theunicorn.global/unicorn-logo.webp";
+      : "https://emg.theunicorn.global/unicorn-logo.webp";
 
-  const isHero = design.layout === "welcome" || design.layout === "promo" || design.layout === "event" || design.layout === "newsletter";
+  const heroBg =
+    design.layout === "welcome"
+      ? "background:#09090b;background-image:linear-gradient(135deg,#09090b 0%,#1e1b4b 100%);"
+      : design.layout === "promo"
+        ? "background:#1e1b4b;background-image:linear-gradient(135deg,#1e1b4b 0%,#4f46e5 58%,#7c3aed 100%);"
+        : design.layout === "event"
+          ? "background:#0f172a;background-image:linear-gradient(135deg,#0f172a 0%,#881337 100%);"
+          : design.layout === "newsletter"
+            ? "background:#09090b;background-image:linear-gradient(135deg,#09090b 0%,#27272a 100%);"
+            : `background:#09090b;border-bottom:3px solid ${accent};`;
+
   const tagText =
-    design.layout === "otp"
-      ? "VERIFICATION"
-      : design.layout === "invoice"
-        ? "RECEIPT"
-        : design.layout === "account"
-          ? "SECURITY"
-          : design.layout === "update"
-            ? "NOTICE"
-            : "";
+    design.layout === "welcome"
+      ? "ONBOARDING"
+      : design.layout === "otp"
+        ? "VERIFICATION"
+        : design.layout === "promo"
+          ? "LIMITED OFFER"
+          : design.layout === "invoice"
+            ? "RECEIPT"
+            : design.layout === "event"
+              ? "LIVE EVENT"
+              : design.layout === "account"
+                ? "SECURITY ALERT"
+                : design.layout === "update"
+                  ? "SERVICE NOTICE"
+                  : "DISPATCH";
 
-  if (isHero) {
-    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0b0b;background-image:linear-gradient(135deg,#09090b 0%,#18181b 100%);">
-      <tr>
-        <td style="padding:26px 36px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-            <tr>
-              <td align="left" style="vertical-align:middle;">
-                <img src="${logoSrc}" alt="${escapeHtml(design.brand)}" height="28"${editable ? ' data-image="logoImage"' : ""} style="display:block;height:28px;width:auto;border:0;${editable ? "cursor:pointer;" : ""}">
-              </td>
-              <td align="right" style="vertical-align:middle;">
-                <span${editAttr("brand", editable)} style="font-family:${font};font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#a1a1aa;">${escapeHtml(design.brand)}</span>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>`;
-  }
+  const isRichHero = design.layout === "welcome" || design.layout === "promo" || design.layout === "event";
+  const heroHeading =
+    isRichHero && (design.heading.trim() || editable)
+      ? `<h1${editAttr("heading", editable)} style="margin:22px 0 0;font-family:${font};font-size:${Math.min(34, Math.max(22, Number(design.headingSize) || 26))}px;line-height:1.22;letter-spacing:-0.025em;font-weight:700;color:#ffffff;text-align:${design.align === "left" ? "left" : "center"};">${design.heading.trim() ? inline(design.heading, "#c7d2fe") : "Click to add a heading"}</h1>`
+      : "";
+  const heroSubPill =
+    isRichHero && design.highlight.trim()
+      ? `<div style="margin:14px 0 0;text-align:${design.align === "left" ? "left" : "center"};"><span${editAttr("highlight", editable)} style="display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.22);font-family:${font};font-size:12px;font-weight:700;letter-spacing:0.05em;color:#ffffff;">${escapeHtml(design.highlight)}</span></div>`
+      : "";
 
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0b0b;border-bottom:3px solid ${accent};">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="${heroBg}">
     <tr>
-      <td style="padding:18px 36px;">
+      <td style="padding:${isRichHero ? "26px 36px 32px" : "20px 36px"};">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
           <tr>
             <td align="left" style="vertical-align:middle;">
               <img src="${logoSrc}" alt="${escapeHtml(design.brand)}" height="24"${editable ? ' data-image="logoImage"' : ""} style="display:block;height:24px;width:auto;border:0;${editable ? "cursor:pointer;" : ""}">
             </td>
             <td align="right" style="vertical-align:middle;">
-              <span${editAttr("brand", editable)} style="display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,0.1);font-family:${font};font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#e4e4e7;">${escapeHtml(tagText || design.brand)}</span>
+              <span${editAttr("brand", editable)} style="display:inline-block;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.14);font-family:${font};font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#f4f4f5;">${escapeHtml(tagText)}</span>
             </td>
           </tr>
         </table>
+        ${heroHeading}
+        ${heroSubPill}
       </td>
     </tr>
   </table>`;
@@ -440,40 +447,48 @@ export function renderDesign(design: MailDesign, options: { preview?: boolean; e
   const card = safeColor(design.card, "#ffffff");
   const color = safeColor(design.textColor, "#18181b");
   const align = design.align === "left" ? "left" : "center";
-  const font = FONTS.some((item) => item.value === design.fontFamily) ? design.fontFamily : "Arial,Helvetica,sans-serif";
-  const headingSize = Math.min(48, Math.max(16, Number(design.headingSize) || 26));
+  const baseFont = FONTS.some((item) => item.value === design.fontFamily) ? design.fontFamily : "Arial,Helvetica,sans-serif";
+  const font = baseFont === "Arial,Helvetica,sans-serif" ? "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" : baseFont;
+  const headingSize = Math.min(44, Math.max(18, Number(design.headingSize) || 26));
+  const isRichHero = design.layout === "welcome" || design.layout === "promo" || design.layout === "event";
 
   const heading =
-    design.heading.trim() || editable
-      ? `<h1${editAttr("heading", editable)} style="margin:0 0 10px;font-family:${font};font-size:${headingSize}px;line-height:1.25;letter-spacing:-0.02em;font-weight:700;color:${design.heading.trim() ? color : "#a1a1aa"};text-align:${align};">${design.heading.trim() ? inline(design.heading, accent) : "Click to add a heading"}</h1>`
+    !isRichHero && (design.heading.trim() || editable)
+      ? `<h1${editAttr("heading", editable)} style="margin:0 0 14px;font-family:${font};font-size:${headingSize}px;line-height:1.25;letter-spacing:-0.025em;font-weight:700;color:${design.heading.trim() ? color : "#a1a1aa"};text-align:${align};">${design.heading.trim() ? inline(design.heading, accent) : "Click to add a heading"}</h1>`
       : "";
-  const highlight = design.highlight.trim()
-    ? design.layout === "otp"
-      ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:18px ${align === "center" ? "auto" : "0"} 22px;"><tr><td style="border-radius:12px;background:#f4f4f5;border:1.5px solid #e4e4e7;padding:18px 34px;font-family:'Courier New',Courier,monospace;font-size:32px;font-weight:800;letter-spacing:0.26em;color:#09090b;text-align:center;"${editAttr("highlight", editable)}>${escapeHtml(design.highlight)}</td></tr></table>`
-      : design.layout === "invoice"
-        ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:12px ${align === "center" ? "auto" : "0"} 20px;width:100%;"><tr><td style="border-radius:12px;background:#fafafa;border:1px solid #e4e4e7;padding:16px 20px;font-family:${font};"><div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#71717a;margin-bottom:4px;">Amount Paid</div><div${editAttr("highlight", editable)} style="font-size:30px;font-weight:800;letter-spacing:-0.02em;color:#09090b;">${escapeHtml(design.highlight)}</div></td></tr></table>`
-        : design.layout === "event" || design.layout === "promo" || design.layout === "welcome" || design.layout === "account" || design.layout === "newsletter"
-          ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:4px ${align === "center" ? "auto" : "0"} 18px;"><tr><td style="border-radius:999px;background:${accent};padding:6px 14px;font-family:${font};font-size:12px;font-weight:700;letter-spacing:0.04em;color:#ffffff;"${editAttr("highlight", editable)}>${escapeHtml(design.highlight)}</td></tr></table>`
-          : `<p style="margin:0 0 18px;font-family:${font};font-size:${headingSize}px;line-height:1.3;font-weight:700;text-align:${align};"><a href="${safeUrl(design.highlightUrl)}"${editAttr("highlight", editable)} style="color:${accent};text-decoration:underline;">${escapeHtml(design.highlight)}</a></p>`
-    : "";
+
+  const highlight =
+    !isRichHero && design.highlight.trim()
+      ? design.layout === "otp"
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 24px;"><tr><td align="${align}"><div style="display:inline-block;border-radius:14px;background:#f4f4f5;border:1.5px solid #e4e4e7;padding:20px 38px;font-family:'SFMono-Regular',Consolas,'Courier New',monospace;font-size:34px;font-weight:800;letter-spacing:0.28em;color:#09090b;text-align:center;"${editAttr("highlight", editable)}>${escapeHtml(design.highlight)}</div></td></tr></table>`
+        : design.layout === "invoice"
+          ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;"><tr><td style="border-radius:14px;background:#fafafa;border:1px solid #e4e4e7;padding:18px 22px;font-family:${font};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="left"><div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#71717a;margin-bottom:6px;">Amount Paid</div><div${editAttr("highlight", editable)} style="font-size:32px;font-weight:800;letter-spacing:-0.03em;color:#09090b;line-height:1.1;">${escapeHtml(design.highlight)}</div></td><td align="right" style="vertical-align:top;"><span style="display:inline-block;padding:5px 11px;border-radius:999px;background:#dcfce7;color:#166534;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">Paid</span></td></tr></table></td></tr></table>`
+          : `<div style="margin:0 0 14px;text-align:${align};"><span${editAttr("highlight", editable)} style="display:inline-block;border-radius:999px;background:${accent};padding:6px 14px;font-family:${font};font-size:11.5px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#ffffff;">${escapeHtml(design.highlight)}</span></div>`
+      : "";
+
   const greeting = design.greeting.trim()
-    ? `<p${editAttr("greeting", editable)} style="margin:0 0 14px;font-family:${font};font-size:15px;font-weight:600;color:${color};text-align:${align};">${inline(design.greeting, accent)}</p>`
+    ? `<p${editAttr("greeting", editable)} style="margin:0 0 14px;font-family:${font};font-size:15.5px;line-height:1.5;font-weight:600;color:${color};text-align:${align};">${inline(design.greeting, accent)}</p>`
     : "";
+
   const badge = design.showBadge
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:0 0 18px;"><tr><td style="background:#fafafa;border:1px solid #e4e4e7;border-radius:999px;padding:5px 14px;font-family:${font};font-size:12.5px;color:#3f3f46;"><span style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#09090b;color:#ffffff;text-align:center;line-height:16px;font-size:10px;font-weight:700;margin-right:8px;vertical-align:middle;">${escapeHtml((design.badgeText.replace(/\{\{.*?\}\}/g, "") || "u").trim().slice(0, 1).toUpperCase() || "U")}</span><span${editAttr("badgeText", editable)}>${escapeHtml(design.badgeText)}</span></td></tr></table>`
+    ? `<div style="margin:0 0 20px;text-align:${align};"><span style="display:inline-block;background:#f4f4f5;border:1px solid #e4e4e7;border-radius:999px;padding:6px 14px;font-family:${font};font-size:12.5px;font-weight:500;color:#3f3f46;"><span style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#09090b;color:#ffffff;text-align:center;line-height:16px;font-size:10px;font-weight:700;margin-right:8px;vertical-align:middle;">${escapeHtml((design.badgeText.replace(/\{\{.*?\}\}/g, "") || "u").trim().slice(0, 1).toUpperCase() || "U")}</span><span${editAttr("badgeText", editable)}>${escapeHtml(design.badgeText)}</span></span></div>`
     : "";
+
+  const buttonBg = design.layout === "promo" ? "#4f46e5" : design.layout === "event" ? "#be185d" : design.layout === "account" ? "#b91c1c" : "#09090b";
   const button =
     design.showButton && design.buttonLabel.trim()
-      ? `<table role="presentation" cellpadding="0" cellspacing="0" align="${align === "center" ? "center" : "left"}" style="margin:14px 0 20px;"><tr><td style="border-radius:10px;background:#09090b;"><a href="${safeUrl(design.buttonUrl)}"${editAttr("buttonLabel", editable)} style="display:inline-block;padding:13px 26px;font-family:${font};font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(design.buttonLabel)}</a></td></tr></table>`
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0 8px;"><tr><td align="${align}"><a href="${safeUrl(design.buttonUrl)}"${editAttr("buttonLabel", editable)} style="display:inline-block;border-radius:10px;background:${buttonBg};padding:14px 28px;font-family:${font};font-size:14.5px;font-weight:700;letter-spacing:-0.01em;color:#ffffff;text-decoration:none;">${escapeHtml(design.buttonLabel)}</a></td></tr></table>`
       : "";
+
   const extra = design.extraImage
-    ? imageTag("design-extra", design.extraImage, design.extraImageWidth || 420, preview, "extraImage", editable, "18px auto")
+    ? imageTag("design-extra", design.extraImage, design.extraImageWidth || 420, preview, "extraImage", editable, "20px auto 0")
     : editable
-      ? `<div data-image="extraImage" style="margin:18px auto 0;padding:14px;border:1px dashed #d4d4d8;border-radius:10px;text-align:center;font-family:Arial,sans-serif;font-size:12px;color:#71717a;cursor:pointer;">+ Click to add an image below the message</div>`
+      ? `<div data-image="extraImage" style="margin:20px auto 0;padding:14px;border:1px dashed #d4d4d8;border-radius:10px;text-align:center;font-family:${font};font-size:12px;color:#71717a;cursor:pointer;">+ Click to add an image below the message</div>`
       : "";
+
   const footer =
     design.footer.trim() || editable
-      ? `<div style="border-top:1px solid #e4e4e7;margin:24px 0 16px;"></div><p${editAttr("footer", editable)} style="margin:0;font-family:${font};font-size:12px;line-height:1.5;color:${design.footer.trim() ? "#71717a" : "#a1a1aa"};text-align:${align};">${design.footer.trim() ? inline(design.footer, accent) : "Click to add a footer note"}</p>`
+      ? `<div style="border-top:1px solid #e4e4e7;margin:28px 0 18px;"></div><p${editAttr("footer", editable)} style="margin:0;font-family:${font};font-size:12px;line-height:1.6;color:${design.footer.trim() ? "#71717a" : "#a1a1aa"};text-align:${align};">${design.footer.trim() ? inline(design.footer, accent) : "Click to add a footer note"}</p>`
       : "";
 
   const headerBlock = unicornHeader(design, accent, font, preview, editable);
@@ -1015,14 +1030,14 @@ export function MailDesigner({
                   onClick={() => startNew(layout.id)}
                   className="group overflow-hidden rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] text-left transition hover:-translate-y-0.5 hover:border-[var(--cb-line-2)] hover:shadow-[var(--cb-shadow)]"
                 >
-                  <span className="relative block h-44 overflow-hidden border-b border-[var(--cb-line)] bg-white">
+                  <span className="relative block h-52 overflow-hidden border-b border-[var(--cb-line)] bg-[#f4f4f5]">
                     <iframe
                       title=""
                       tabIndex={-1}
                       sandbox=""
                       srcDoc={sample}
-                      className="pointer-events-none absolute left-0 top-0 h-[560px] w-[640px] origin-top-left border-0"
-                      style={{ transform: "scale(0.42)" }}
+                      className="pointer-events-none absolute left-1/2 top-0 h-[760px] w-[640px] origin-top border-0"
+                      style={{ transform: "translateX(-50%) scale(0.46)" }}
                     />
                   </span>
                   <span className="flex items-center justify-between gap-2 p-3">
@@ -1060,14 +1075,14 @@ export function MailDesigner({
                 const deleting = confirmDelete === template.templateId;
                 return (
                   <article key={template.templateId} className="overflow-hidden rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)]">
-                    <button type="button" onClick={() => edit(template)} className="relative block h-52 w-full overflow-hidden border-b border-[var(--cb-line)] bg-white" aria-label={`Edit ${label}`}>
+                    <button type="button" onClick={() => edit(template)} className="relative block h-56 w-full overflow-hidden border-b border-[var(--cb-line)] bg-[#f4f4f5]" aria-label={`Edit ${label}`}>
                       <iframe
                         title={`Preview of ${label}`}
                         tabIndex={-1}
                         sandbox=""
                         srcDoc={previewHtml(template.html, template.text).replaceAll("{{email}}", "customer@example.com").replaceAll("{{name}}", "Customer")}
-                        className="pointer-events-none absolute left-1/2 top-0 h-[720px] w-[640px] border-0"
-                        style={{ transform: "translateX(-50%) scale(0.55)" }}
+                        className="pointer-events-none absolute left-1/2 top-0 h-[760px] w-[640px] origin-top border-0"
+                        style={{ transform: "translateX(-50%) scale(0.54)" }}
                       />
                       <span className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/45 to-transparent pb-3 pt-8 text-xs font-semibold text-white opacity-0 transition group-hover:opacity-100">
                         Click to edit
