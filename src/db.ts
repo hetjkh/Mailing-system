@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { dbPath, ensureDbDir } from "./config.js";
+import { seedDefaultRoles } from "./roles.js";
 import type { Tenant } from "./types.js";
 
 export type GatewayDb = DatabaseSync;
@@ -309,7 +310,26 @@ export function migrate(db: GatewayDb): void {
       updated_at TEXT NOT NULL,
       FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS roles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      permissions_json TEXT NOT NULL DEFAULT '[]',
+      is_system INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tenant_roles (
+      tenant_id TEXT NOT NULL,
+      role_id TEXT NOT NULL,
+      assigned_at TEXT NOT NULL,
+      PRIMARY KEY (tenant_id, role_id),
+      FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+      FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
+    );
   `);
+  seedDefaultRoles(db);
 }
 
 function addColumnIfMissing(db: GatewayDb, table: string, column: string, ddl: string): void {

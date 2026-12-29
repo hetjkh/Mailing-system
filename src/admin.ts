@@ -22,6 +22,17 @@ import { requestDoubleOptIn } from "./consent.js";
 import { isValidWebhookUrl } from "./webhook.js";
 import { isValidEmail } from "./email.js";
 import {
+  AVAILABLE_PERMISSIONS,
+  assignRoleToTenant,
+  createRole,
+  deleteRole,
+  getTenantRoles,
+  listRoles,
+  removeRoleFromTenant,
+  setTenantRoles,
+  updateRole,
+} from "./roles.js";
+import {
   addFromAddress,
   addReplyTo,
   adjustCredits,
@@ -290,5 +301,105 @@ export function registerAdminRoutes(app: FastifyInstance, db: GatewayDb): void {
     if (!requireAdmin(request, reply)) return;
     const tenantId = String((request.query as { tenantId?: string }).tenantId ?? "");
     return tenantAnalytics(db, tenantId || undefined);
+  });
+
+  app.get("/admin/permissions", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    return { permissions: AVAILABLE_PERMISSIONS };
+  });
+
+  app.get("/admin/roles", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    return { roles: listRoles(db) };
+  });
+
+  app.post("/admin/roles", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const body = request.body as { name?: string; description?: string; permissions?: string[] };
+    if (!body?.name || !Array.isArray(body.permissions)) {
+      return reply.code(400).send({ error: "name and permissions array are required" });
+    }
+    try {
+      const role = createRole(db, {
+        name: body.name,
+        description: body.description,
+        permissions: body.permissions,
+      });
+      return reply.code(201).send({ role });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed to create role";
+      return reply.code(message.includes("already exists") ? 409 : 400).send({ error: message });
+    }
+  });
+
+  app.patch("/admin/roles/:roleId", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const { roleId } = request.params as { roleId: string };
+    const body = request.body as { name?: string; description?: string; permissions?: string[] };
+    try {
+      const role = updateRole(db, roleId, body ?? {});
+      if (!role) return reply.code(404).send({ error: "role not found" });
+      return { role };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed to update role";
+      return reply.code(message.includes("already exists") ? 409 : 400).send({ error: message });
+    }
+  });
+
+  app.delete("/admin/roles/:roleId", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const { roleId } = request.params as { roleId: string };
+    const outcome = deleteRole(db, roleId);
+    if (!outcome.ok) {
+      return reply.code(outcome.error === "role not found" ? 404 : 400).send({ error: outcome.error });
+    }
+    return { ok: true, deletedId: roleId };
+  });
+
+  app.get("/admin/tenants/:id/roles", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const { id } = request.params as { id: string };
+    if (!viewTenant(db, id)) return reply.code(404).send({ error: "tenant not found" });
+    return { tenantId: id, ...getTenantRoles(db, id) };
+  });
+
+  app.put("/admin/tenants/:id/roles", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const { id } = request.params as { id: string };
+    if (!viewTenant(db, id)) return reply.code(404).send({ error: "tenant not found" });
+    const body = request.body as { roleIds?: string[] };
+    if (!Array.isArray(body?.roleIds)) {
+      return reply.code(400).send({ error: "roleIds array is required" });
+    }
+    try {
+      setTenantRoles(db, id, body.roleIds);
+      return { tenantId: id, ...getTenantRoles(db, id) };
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : "failed to assign roles" });
+    }
+  });
+
+  app.post("/admin/tenants/:id/roles", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const { id } = request.params as { id: string };
+    if (!viewTenant(db, id)) return reply.code(404).send({ error: "tenant not found" });
+    const body = request.body as { roleId?: string };
+    if (!body?.roleId) {
+      return reply.code(400).send({ error: "roleId is required" });
+    }
+    try {
+      assignRoleToTenant(db, id, body.roleId);
+      return { tenantId: id, ...getTenantRoles(db, id) };
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : "failed to assign role" });
+    }
+  });
+
+  app.delete("/admin/tenants/:id/roles/:roleId", async (request, reply) => {
+    if (!requireAdmin(request, reply)) return;
+    const { id, roleId } = request.params as { id: string; roleId: string };
+    if (!viewTenant(db, id)) return reply.code(404).send({ error: "tenant not found" });
+    removeRoleFromTenant(db, id, roleId);
+    return { tenantId: id, ...getTenantRoles(db, id) };
   });
 }

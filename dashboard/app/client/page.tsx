@@ -64,6 +64,7 @@ import {
 import { PersonalizationPanel } from "@/components/personalization-panel";
 import { ConsentPanel, TrackingPanel, WebhooksPanel } from "@/components/activity-panels";
 import { ContactsPanel } from "@/components/contacts-panel";
+import { RolesPanel } from "@/components/roles-panel";
 import { RecentMessages } from "@/components/recent-messages";
 import { ListQuality } from "@/components/list-quality";
 import {
@@ -87,6 +88,7 @@ type Tab =
   | "tracking"
   | "webhooks"
   | "consent"
+  | "roles"
   | "analytics";
 
 type Profile = {
@@ -119,6 +121,7 @@ const TOOL_NAV: { id: Tab; label: string; icon: typeof Link2 }[] = [
   { id: "tracking", label: "Tracking", icon: Link2 },
   { id: "webhooks", label: "Webhooks", icon: Webhook },
   { id: "consent", label: "Consent", icon: ShieldCheck },
+  { id: "roles", label: "Roles & Access", icon: ShieldCheck },
 ];
 
 const TITLES: Record<Tab, string> = {
@@ -131,6 +134,7 @@ const TITLES: Record<Tab, string> = {
   tracking: "Tracking",
   webhooks: "Webhooks",
   consent: "Consent",
+  roles: "Roles & Access",
   analytics: "Analytics",
 };
 
@@ -2038,6 +2042,10 @@ export default function ClientDashboardPage() {
                     })
                   }
                 />
+              )}
+
+              {tab === "roles" && (
+                <RolesPanel token={token} notify={setToast} />
               )}
 
               {tab === "consent" && (

@@ -35,6 +35,15 @@ import {
 import { ftpPort, httpsPort, sftpPort, smtpIngressPort } from "./config.js";
 import { isValidEmail } from "./email.js";
 import {
+  AVAILABLE_PERMISSIONS,
+  createRole,
+  deleteRole,
+  getTenantRoles,
+  listRoles,
+  setTenantRoles,
+  updateRole,
+} from "./roles.js";
+import {
   addContact,
   addSuppression,
   addTagToContacts,
@@ -541,6 +550,86 @@ export function buildApp(db: GatewayDb, options: { https?: { key: Buffer; cert: 
     const report = panelDlr(db, tenantId, messageId);
     if (!report) return reply.code(404).send({ error: "message not found" });
     return report;
+  });
+
+  app.get("/panel/permissions", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return { permissions: AVAILABLE_PERMISSIONS };
+  });
+
+  app.get("/panel/roles", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const assigned = getTenantRoles(db, tenantId);
+    return { roles: listRoles(db), assignedRoles: assigned.roles, permissions: assigned.permissions };
+  });
+
+  app.post("/panel/roles", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = request.body as { name?: string; description?: string; permissions?: string[] };
+    if (!body?.name || !Array.isArray(body.permissions)) {
+      return reply.code(400).send({ error: "name and permissions array are required" });
+    }
+    try {
+      const role = createRole(db, {
+        name: body.name,
+        description: body.description,
+        permissions: body.permissions,
+      });
+      return reply.code(201).send({ role });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed to create role";
+      return reply.code(message.includes("already exists") ? 409 : 400).send({ error: message });
+    }
+  });
+
+  app.patch("/panel/roles/:roleId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const { roleId } = request.params as { roleId: string };
+    const body = request.body as { name?: string; description?: string; permissions?: string[] };
+    try {
+      const role = updateRole(db, roleId, body ?? {});
+      if (!role) return reply.code(404).send({ error: "role not found" });
+      return { role };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed to update role";
+      return reply.code(message.includes("already exists") ? 409 : 400).send({ error: message });
+    }
+  });
+
+  app.delete("/panel/roles/:roleId", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const { roleId } = request.params as { roleId: string };
+    const outcome = deleteRole(db, roleId);
+    if (!outcome.ok) {
+      return reply.code(outcome.error === "role not found" ? 404 : 400).send({ error: outcome.error });
+    }
+    return { ok: true, deletedId: roleId };
+  });
+
+  app.get("/panel/me/roles", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return { tenantId, ...getTenantRoles(db, tenantId) };
+  });
+
+  app.put("/panel/me/roles", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = request.body as { roleIds?: string[] };
+    if (!Array.isArray(body?.roleIds)) {
+      return reply.code(400).send({ error: "roleIds array is required" });
+    }
+    try {
+      setTenantRoles(db, tenantId, body.roleIds);
+      return { tenantId, ...getTenantRoles(db, tenantId) };
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : "failed to assign roles" });
+    }
   });
 
   app.post("/getDlr", async (request, reply) => {
