@@ -6,8 +6,8 @@ export const DEMO = {
   username: "demo",
   password: "demo-pass",
   apiKey: "demo-key",
-  fromEmail: "alerts@example.com",
-  replyTo: "alerts@example.com",
+  fromEmail: "alerts@dessinfoundry.com",
+  replyTo: "alerts@dessinfoundry.com",
 };
 
 export function seedDemo(db = openDb()) {

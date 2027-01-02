@@ -10,6 +10,7 @@ import {
   Check,
   ChevronRight,
   FileText,
+  Layers,
   LayoutDashboard,
   Link2,
   LogOut,
@@ -26,9 +27,14 @@ import {
   Users,
   Webhook,
   X,
+  Zap,
 } from "lucide-react";
 import { gateway, type Json } from "@/lib/api";
 import { sampleCsvHref } from "@/lib/sample-csv";
+import { getTrafficProfile } from "@/lib/traffic-profile";
+import { ApiSnippetsCard } from "@/components/api-snippets-card";
+import { AutomationsPanel } from "@/components/automations-panel";
+import { BulkSendPanel } from "@/components/bulk-send-panel";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Count } from "@/components/ui/count";
@@ -81,8 +87,10 @@ import { detectAttachmentColumn } from "@/lib/contacts";
 type Tab =
   | "dashboard"
   | "compose"
+  | "bulk"
   | "template"
   | "delivery"
+  | "automations"
   | "campaigns"
   | "contacts"
   | "tracking"
@@ -110,8 +118,10 @@ type Template = SavedTemplate;
 const PRIMARY_NAV: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "compose", label: "Compose", icon: Send },
+  { id: "bulk", label: "Bulk Send", icon: Layers },
   { id: "template", label: "Templates", icon: FileText },
   { id: "delivery", label: "Delivery", icon: PackageCheck },
+  { id: "automations", label: "Automations", icon: Zap },
   { id: "campaigns", label: "Campaigns", icon: Megaphone },
   { id: "contacts", label: "Contacts", icon: Users },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -127,8 +137,10 @@ const TOOL_NAV: { id: Tab; label: string; icon: typeof Link2 }[] = [
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard",
   compose: "Compose",
+  bulk: "Bulk Send",
   template: "Templates",
   delivery: "Delivery",
+  automations: "Automations",
   campaigns: "Campaigns",
   contacts: "Contacts",
   tracking: "Tracking",
@@ -1332,7 +1344,7 @@ export default function ClientDashboardPage() {
                   Workspace
                 </p>
               )}
-              {PRIMARY_NAV.map((item) => {
+              {PRIMARY_NAV.filter((item) => getTrafficProfile(profile.trafficType).primaryTabs.includes(item.id)).map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.id;
                 return (
@@ -1360,7 +1372,7 @@ export default function ClientDashboardPage() {
                   Tools
                 </p>
               )}
-              {TOOL_NAV.map((item) => {
+              {TOOL_NAV.filter((item) => getTrafficProfile(profile.trafficType).toolTabs.includes(item.id)).map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.id;
                 return (
@@ -1391,7 +1403,7 @@ export default function ClientDashboardPage() {
             >
               <div className={cn("min-w-0 flex-1 leading-tight", !sidebarOpen && "lg:hidden")}>
                 <div className="text-[12.5px] font-semibold">{profile.credits} credits</div>
-                <div className="cb-muted truncate text-[11px]">@{profile.username} · {profile.trafficType}</div>
+                <div className="cb-muted truncate text-[11px]">{getTrafficProfile(profile.trafficType).shortLabel} · {getTrafficProfile(profile.trafficType).priorityLabel}</div>
               </div>
               {!sidebarOpen && <span className="hidden text-[11px] font-semibold lg:inline">{profile.credits}</span>}
             </div>
@@ -1493,6 +1505,9 @@ export default function ClientDashboardPage() {
                     </section>
                   </div>
                   <DashboardInsights analytics={analytics} />
+                  {getTrafficProfile(profile.trafficType).showCodeSnippets && (
+                    <ApiSnippetsCard fromEmail={fromEmail} trafficType={profile.trafficType} />
+                  )}
                   <RecentMessages
                     messages={messages}
                     busy={busy}
@@ -1598,6 +1613,7 @@ export default function ClientDashboardPage() {
                 <MailDesigner
                   token={token}
                   templates={templates}
+                  trafficType={profile.trafficType}
                   onSaved={async () => {
                     const res = await gateway("/panel/templates", { headers: authHeaders() });
                     setTemplates(((res.data as { templates?: Template[] })?.templates ?? []) as Template[]);
@@ -2091,6 +2107,27 @@ export default function ClientDashboardPage() {
                   }
                   onRefresh={() => void run(refreshConsent)}
                 />
+              )}
+
+              {tab === "bulk" && (
+                <BulkSendPanel
+                  token={token}
+                  templates={templates}
+                  fromEmail={fromEmail}
+                  fromName={fromName}
+                  replyTo={replyTo}
+                  notify={setToast}
+                  onSent={() => {
+                    void refreshMessages();
+                    void refreshBatches();
+                    void refreshMe();
+                    setTab("delivery");
+                  }}
+                />
+              )}
+
+              {tab === "automations" && (
+                <AutomationsPanel token={token} templates={templates} notify={setToast} />
               )}
 
               {tab === "analytics" && (

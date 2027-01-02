@@ -27,6 +27,7 @@ import { requestDoubleOptIn } from "./consent.js";
 import { isValidEmail } from "./email.js";
 import { isValidWebhookUrl } from "./webhook.js";
 import { stubRequest } from "./auth.js";
+import { handleSendEmail } from "./sendEmail.js";
 import { upsertTemplate } from "./tenants.js";
 
 export function loginPanel(db: GatewayDb, username: string, password: string) {
@@ -150,6 +151,51 @@ export function panelMessageDetail(db: GatewayDb, tenantId: string, messageId: s
             : `${base}/t/u/${item.token}`,
     })),
   };
+}
+
+export function panelResendFailedMessage(
+  db: GatewayDb,
+  tenantId: string,
+  messageId: string,
+): { ok: true; newMessageId: string; count: number } | { ok: false; error: string } {
+  const row = getMessageByMid(db, messageId);
+  if (!row || row.tenant_id !== tenantId) return { ok: false, error: "message not found" };
+  const reports = listDeliveryReports(db, messageId);
+  const failed = Array.from(
+    new Set(
+      reports
+        .filter((r) => String(r.status ?? "") === "hard" && isValidEmail(String(r.to_email ?? "")))
+        .map((r) => String(r.to_email)),
+    ),
+  );
+  if (!failed.length) return { ok: false, error: "No failed recipients found to resend" };
+
+  let parsed: { version?: string; includeFooter?: string; message?: Record<string, unknown> } = {};
+  try {
+    parsed = JSON.parse(String(row.payload_json ?? "{}"));
+  } catch {
+    return { ok: false, error: "Could not read original message payload" };
+  }
+  const msg = parsed.message ?? {};
+  const result = handleSendEmail(
+    db,
+    stubRequest(),
+    {
+      version: parsed.version ?? "1.0",
+      includeFooter: parsed.includeFooter ?? "no",
+      requestType: failed.length > 1 ? "Multiple" : "Single",
+      message: {
+        ...msg,
+        custRef: `${String(msg.custRef ?? row.cust_ref)}-retry-${Date.now()}`,
+        recipient: failed.join(","),
+      },
+    } as never,
+    { tenantId, skipIpCheck: true, ingress: "json" },
+  );
+  if (result.requestStatus !== "success" || !result.messageId) {
+    return { ok: false, error: result.statusDesc || "Resend failed" };
+  }
+  return { ok: true, newMessageId: result.messageId, count: failed.length };
 }
 
 export function panelTemplates(db: GatewayDb, tenantId: string) {

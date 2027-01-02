@@ -760,6 +760,7 @@ export function MailDesigner({
   onUse,
   notify,
   listRows = [],
+  trafficType,
 }: {
   token: string;
   templates: SavedTemplate[];
@@ -767,6 +768,7 @@ export function MailDesigner({
   onUse: (template: SavedTemplate) => void;
   notify: (message: string) => void;
   listRows?: RecipientRow[];
+  trafficType?: string;
 }) {
   const [view, setView] = useState<"library" | "edit">("library");
   const [design, setDesign] = useState<MailDesign>(() => presetDesign("welcome"));
@@ -1021,8 +1023,30 @@ export function MailDesigner({
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {LAYOUTS.map((layout) => {
+            {[...LAYOUTS]
+              .sort((a, b) => {
+                const rec =
+                  trafficType === "pure_trans"
+                    ? ["otp", "account", "update"]
+                    : trafficType === "semi_trans"
+                      ? ["invoice", "account", "update", "welcome"]
+                      : trafficType === "promotional"
+                        ? ["promo", "event", "newsletter", "welcome"]
+                        : [];
+                const ai = rec.includes(a.id) ? 0 : 1;
+                const bi = rec.includes(b.id) ? 0 : 1;
+                return ai - bi;
+              })
+              .map((layout) => {
               const sample = renderDesign(presetDesign(layout.id), { preview: true }).html;
+              const isRec =
+                trafficType === "pure_trans"
+                  ? ["otp", "account", "update"].includes(layout.id)
+                  : trafficType === "semi_trans"
+                    ? ["invoice", "account", "update", "welcome"].includes(layout.id)
+                    : trafficType === "promotional"
+                      ? ["promo", "event", "newsletter", "welcome"].includes(layout.id)
+                      : false;
               return (
                 <button
                   key={layout.id}
@@ -1031,6 +1055,11 @@ export function MailDesigner({
                   className="group overflow-hidden rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface)] text-left transition hover:-translate-y-0.5 hover:border-[var(--cb-line-2)] hover:shadow-[var(--cb-shadow)]"
                 >
                   <span className="relative block h-52 overflow-hidden border-b border-[var(--cb-line)] bg-[#f4f4f5]">
+                    {isRec && (
+                      <span className="absolute right-2.5 top-2.5 z-10 rounded-full bg-[#0b0b0b] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+                        Recommended
+                      </span>
+                    )}
                     <iframe
                       title=""
                       tabIndex={-1}

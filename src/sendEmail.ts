@@ -103,8 +103,9 @@ export function handleSendEmail(
     if (recipients.length > tenant.maxRecipients) return fail(220, custRef);
 
     const requestedType = asString(payload.trafficType || message.trafficType);
-    if (requestedType && requestedType !== tenant.trafficType) return fail(218, custRef);
-    const trafficType = tenant.trafficType;
+    const tenantType = String(tenant.trafficType);
+    if (tenantType !== "all" && requestedType && requestedType !== tenantType) return fail(218, custRef);
+    const trafficType = (tenantType === "all" ? (requestedType || "pure_trans") : tenantType) as typeof tenant.trafficType;
     if (trafficType === "promotional") {
       if (includeFooter !== "yes") return fail(218, custRef);
       if (!options.skipPromoConsent && recipients.some((email) => !hasPromoConsent(db, tenant.id, email))) {

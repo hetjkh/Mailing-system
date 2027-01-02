@@ -23,6 +23,7 @@ import {
   panelListBatches,
   panelListConsent,
   panelMessageDetail,
+  panelResendFailedMessage,
   panelMessages,
   panelProfile,
   panelSetWebhook,
@@ -75,6 +76,13 @@ import {
   unopenedRecipients,
   type CampaignOptions,
 } from "./campaigns.js";
+import {
+  createAutomation,
+  deleteAutomation,
+  listAutomations,
+  testRunAutomation,
+  updateAutomation,
+} from "./automations.js";
 import { getTenantById } from "./db.js";
 import { asString } from "./errors.js";
 
@@ -241,6 +249,57 @@ export function buildApp(db: GatewayDb, options: { https?: { key: Buffer; cert: 
     const detail = panelMessageDetail(db, tenantId, (request.params as { messageId: string }).messageId);
     if (!detail) return reply.code(404).send({ error: "message not found" });
     return detail;
+  });
+
+  app.post("/panel/messages/:messageId/resend-failed", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const result = panelResendFailedMessage(db, tenantId, (request.params as { messageId: string }).messageId);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return result;
+  });
+
+  app.get("/panel/automations", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return listAutomations(db, tenantId);
+  });
+
+  app.post("/panel/automations", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    return { automation: createAutomation(db, tenantId, (request.body ?? {}) as Record<string, unknown>) };
+  });
+
+  app.patch("/panel/automations/:id", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const updated = updateAutomation(
+      db,
+      tenantId,
+      (request.params as { id: string }).id,
+      (request.body ?? {}) as Record<string, unknown>,
+    );
+    if (!updated) return reply.code(404).send({ error: "automation not found" });
+    return { automation: updated };
+  });
+
+  app.delete("/panel/automations/:id", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    if (!deleteAutomation(db, tenantId, (request.params as { id: string }).id)) {
+      return reply.code(404).send({ error: "automation not found" });
+    }
+    return { ok: true };
+  });
+
+  app.post("/panel/automations/:id/test", async (request, reply) => {
+    const tenantId = requirePanel(db, request, reply);
+    if (!tenantId) return;
+    const body = (request.body ?? {}) as { recipient?: string };
+    const result = testRunAutomation(db, tenantId, (request.params as { id: string }).id, String(body.recipient ?? ""));
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return result;
   });
 
   app.post("/panel/batches", async (request, reply) => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Check,
@@ -11,6 +11,7 @@ import {
   Mail,
   Monitor,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   Smartphone,
@@ -59,7 +60,9 @@ type MessageDetail = {
 
 export default function DeliveryDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const messageId = decodeURIComponent(String(params?.id ?? ""));
+  const [resending, setResending] = useState(false);
   const [token, setToken] = useState("");
   const [detail, setDetail] = useState<MessageDetail | null>(null);
   const [error, setError] = useState("");
@@ -152,6 +155,23 @@ export default function DeliveryDetailPage() {
   const fromName = detail?.preview?.fromName || "Unicorn Gateway";
   const fromEmail = selectedReport?.from_email || detail?.preview?.fromEmail || "alerts@dessinfoundry.com";
 
+  async function resendFailed() {
+    if (!token || !messageId || resending) return;
+    setResending(true);
+    const res = await gateway(`/panel/messages/${encodeURIComponent(messageId)}/resend-failed`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: {},
+    });
+    setResending(false);
+    if (res.status === 200) {
+      const nextId = (res.data as { newMessageId?: string })?.newMessageId;
+      if (nextId) router.push(`/client/delivery/${encodeURIComponent(nextId)}`);
+    } else {
+      setError((res.data as { error?: string })?.error ?? "Could not resend failed recipients.");
+    }
+  }
+
   return (
     <div className="cb min-h-screen w-full bg-[#f6f8fc] text-[#1f1f1f]" data-theme="light" data-palette="mono">
       {/* Full-width Gmail Top Bar */}
@@ -191,6 +211,17 @@ export default function DeliveryDetailPage() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {stats.failed > 0 && (
+            <button
+              type="button"
+              disabled={resending}
+              onClick={() => void resendFailed()}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-red-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60"
+            >
+              <RotateCcw size={15} className={cn(resending && "animate-spin")} />
+              {resending ? "Resending..." : `Resend Failed (${stats.failed})`}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setLive((v) => !v)}

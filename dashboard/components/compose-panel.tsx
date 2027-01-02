@@ -183,6 +183,11 @@ export function ComposePanel(props: ComposePanelProps) {
   const [excelMode, setExcelMode] = useState(false);
   const [excelPage, setExcelPage] = useState(1);
   const [excelSearch, setExcelSearch] = useState("");
+  const [showLinkTool, setShowLinkTool] = useState(false);
+  const [linkLabel, setLinkLabel] = useState("Visit Website");
+  const [linkUrl, setLinkUrl] = useState("https://");
+  const [linkKind, setLinkKind] = useState<"button" | "link">("button");
+  const [savedHooks, setSavedHooks] = useState<Array<{ id: string; name: string; url: string }>>([]);
   const [dragging, setDragging] = useState(false);
   const [insertTarget, setInsertTarget] = useState<InsertTarget>("message");
   const subjectRef = useRef<HTMLInputElement>(null);
@@ -495,6 +500,110 @@ export function ComposePanel(props: ComposePanelProps) {
         )}
 
         {/* Message / Template Body */}
+        {props.mailType !== "template" && (
+          <div className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showLinkTool) {
+                    try {
+                      const raw = JSON.parse(localStorage.getItem("unicorn_custom_webhooks") || "[]") as Array<{ id: string; name: string; url: string }>;
+                      if (Array.isArray(raw)) setSavedHooks(raw);
+                    } catch {
+                      setSavedHooks([]);
+                    }
+                  }
+                  setShowLinkTool((v) => !v);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--cb-line)] bg-[var(--cb-well)] px-3 text-xs font-semibold transition hover:border-[var(--cb-pill)]"
+              >
+                <Plus size={13} />
+                Add Website Button / Link / Webhook
+              </button>
+            </div>
+            {showLinkTool && (
+              <div className="grid gap-2.5 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-well)]/60 p-3.5">
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <input
+                    className="cb-input h-9 text-xs"
+                    value={linkLabel}
+                    onChange={(e) => setLinkLabel(e.target.value)}
+                    placeholder="Button / link label"
+                  />
+                  <input
+                    className="cb-input h-9 text-xs"
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                    placeholder="https://your-website.com"
+                  />
+                  <select
+                    className="cb-input h-9 text-xs"
+                    value=""
+                    onChange={(e) => {
+                      const picked = savedHooks.find((h) => h.id === e.target.value);
+                      if (picked) {
+                        setLinkLabel(picked.name);
+                        setLinkUrl(picked.url);
+                      }
+                    }}
+                  >
+                    <option value="">Attach saved webhook (optional)</option>
+                    {savedHooks.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex rounded-full bg-[var(--cb-surface)] p-0.5 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setLinkKind("button")}
+                      className={`rounded-full px-3 py-1 transition ${linkKind === "button" ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "cb-muted"}`}
+                    >
+                      Button
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkKind("link")}
+                      className={`rounded-full px-3 py-1 transition ${linkKind === "link" ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "cb-muted"}`}
+                    >
+                      Text link
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" className="cb-btn h-8 px-3 text-xs" onClick={() => setShowLinkTool(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="cb-btn cb-btn-ink h-8 px-3.5 text-xs"
+                      onClick={() => {
+                        const safeLabel = linkLabel.trim() || "Open Link";
+                        const safeHref = linkUrl.trim() || "https://example.com";
+                        if (linkKind === "button") {
+                          const btnHtml = `\n<p style="margin:20px 0;"><a href="${escapeHtml(safeHref)}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#0b0b0b;color:#ffffff;font-weight:700;text-decoration:none;">${escapeHtml(safeLabel)}</a></p>\n`;
+                          const baseHtml = props.html.trim() ? props.html : textToHtml(props.text);
+                          props.setHtml(`${baseHtml}${btnHtml}`);
+                          props.setMailType("html");
+                        } else if (props.mailType === "html") {
+                          props.setHtml(`${props.html}\n<a href="${escapeHtml(safeHref)}" style="color:#0b57d0;font-weight:600;text-decoration:underline;">${escapeHtml(safeLabel)}</a>\n`);
+                        } else {
+                          props.setText(`${props.text}${props.text.trim() ? "\n\n" : ""}${safeLabel}: ${safeHref}`);
+                        }
+                        setShowLinkTool(false);
+                      }}
+                    >
+                      Insert into email
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {props.mailType === "text" && (
           <div className="grid gap-2">
             <textarea
